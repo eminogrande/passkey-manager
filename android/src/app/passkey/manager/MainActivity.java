@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
         stack.setPadding(px(24),px(28),px(24),px(32));scroll.addView(stack);
         ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_key);
         stack.addView(mark,px(51),px(51));
-        TextView tag=text("PASSKEY MANAGER     /     0.1",12,PINE,18);tag.setLetterSpacing(.11f);tag.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView tag=text("PASSKEY MANAGER     /     0.1.1",12,PINE,18);tag.setLetterSpacing(.11f);tag.setTypeface(Typeface.DEFAULT_BOLD);
         TextView h=text(title,32,INK,12);h.setTypeface(Typeface.DEFAULT_BOLD);h.setLetterSpacing(-.035f);
         text(body,16,SUB,8).setPadding(0,0,0,px(12));
         setContentView(scroll);
@@ -66,7 +66,7 @@ public final class MainActivity extends Activity {
     }
     private void home(){
         if(Bridge.demo(this)){
-            page("FileKey demo","A public test passkey is active. Anyone can decrypt files made with it. Use the supplied sample only.");
+            page("FileKey demo","Choose Unlock in FileKey to open the public sample. Anyone can use this key. To create a passkey, exit the demo and create a test vault.");
             button("Check demo passkey",true,()->verified(this::checkDemo));
             button("Save encrypted sample",false,()->{
                 try {startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -77,7 +77,7 @@ public final class MainActivity extends Activity {
             settings();openSite();
             button("Exit demo",false,()->{try{Bridge.setDemo(this,false);home();}catch(Exception e){error(e);}});
         }else if(!Bridge.exists(this)){
-            page("Your passkeys","Try the shared FileKey sample, or create a vault with its own local passkey.");
+            page("Your passkeys","To save new passkeys in Chrome, create or restore a test vault first. The public demo is read-only.");
             button("Try the FileKey demo",true,()->{try{Bridge.setDemo(this,true);home();}catch(Exception e){error(e);}});
             button("Create test vault",false,()->verified(()->Bridge.call(this,op("init")),r->{
                 home();notice("Vault created","Save your recovery key before backing up to Nostr. This new vault has its own identity.");}));
@@ -86,17 +86,33 @@ public final class MainActivity extends Activity {
         }else{
             page("Vault locked","Unlock with your phone to view saved passkeys or back up this vault.");
             button("Unlock vault",true,()->verified(()->Bridge.call(this,op("list")),this::list));
-            settings();openSite();card("Test data only. Save a recovery key and back up after each change.",WARM);
+            settings();openSite();handoff();card("Test data only. Save a recovery key and back up after each change.",WARM);
         }
     }
     private void settings(){button("Enable in Android settings",false,()->{
         try {startActivity(new Intent(android.provider.Settings.ACTION_CREDENTIAL_PROVIDER,Uri.parse("package:"+getPackageName())));}
         catch(Exception ex){startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}
     });}
-    private void openSite(){button("Open FileKey in Chrome",false,()->{
+    private void handoff(){
+        button("Check Chrome handoff",false,()->{
+            String status=Handoff.enabled(this);
+            sensitive=new AlertDialog.Builder(this).setTitle("Check passkey creation")
+                .setMessage(status+"\n\nTap Start, try Create in FileKey, then switch back to this app within two minutes. The app remembers only the last create step in memory, with no account or site data. A process restart clears the check.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Start",(d,i)->{Handoff.start();launchChrome();}).create();
+            sensitive.show();
+        });
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        String result=Handoff.result();
+        if(result!=null)notice("Passkey creation check",result);
+    }
+    private void openSite(){button("Open FileKey in Chrome",false,this::launchChrome);}
+    private void launchChrome(){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://filekey.app/web/")).setPackage("com.android.chrome"));}
         catch(Exception ex){notice("Chrome required","Open filekey.app/web/ in Chrome Stable on Android 14 or newer.");}
-    });}
+    }
     private void list(JSONObject res){
         JSONArray a=res.optJSONArray("entries");
         page("Passkeys",a.length()==0?"No passkeys yet. Enable this provider and create one on FileKey.":"This device holds "+a.length()+" passkey"+(a.length()==1?".":"s."));

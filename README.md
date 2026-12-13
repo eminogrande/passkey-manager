@@ -4,7 +4,7 @@ This Android and iOS proof of concept is for disposable test accounts and files 
 
 [iOS and TestFlight setup from Linux](ios/README.md) · [Hosted iOS checks](https://github.com/eminogrande/passkey-manager/actions/workflows/ios.yml)
 
-[Download the Android test APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.0/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.0/SHA256SUMS) · [Build instructions](#build-and-verification) · [Test results and known limits](VERIFICATION.md)
+[Download the Android test APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.1/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.1/SHA256SUMS) · [Build instructions](#build-and-verification) · [Test results and known limits](VERIFICATION.md)
 
 For iOS 18 and later, follow the [iPhone setup and two-device test](ios/README.md#two-device-acceptance-test). Transfer is a manual Nostr backup and restore with one writer.
 
@@ -18,6 +18,14 @@ The next Android test is to decrypt the bundled sample in current Chrome on a ph
 4. Tap **Exit demo** in Passkey Manager before creating your own test vault. The demo blocks creating credentials, importing, backup, and access outside the exact FileKey origin. A website could still use the demo PRF to encrypt other files, so only open the public sample in this mode.
 
 If the app check passes but the website fails, first check the selected credential provider and Chrome version. The app check tests the bundled PRF calculation. Live website integration also needs Android's credential picker and Chrome to transport WebAuthn PRF. Disable the test provider after testing.
+
+## If FileKey Create fails before a picker appears
+
+- Version 0.1.1 is an in-place test update to the published 0.1 APK. Keep your existing app data. Never uninstall an app holding your only vault.
+- If the home screen says **FileKey demo**, choose **Unlock** on FileKey to use the public sample. To create a new passkey, tap **Exit demo → Create test vault**. If you want to recover an existing backup, use **Restore from Nostr** instead. Android gets a save option only once a private vault exists.
+- From **Vault locked**, check the provider in Android settings. Use current Chrome Stable. In **Check Chrome handoff**, tap **Start**, try creating a disposable passkey in FileKey, then switch back to the manager within two minutes. Only the last creation stage is kept in memory. A process restart clears the check. Keep other apps idle so an unrelated save request cannot affect the result.
+- If no request arrived, check whether Chrome shows **Settings → Autofill services → Autofill using another service**. [Chrome’s setting](https://support.google.com/chrome/answer/142893?hl=en&co=GENIE.Platform%3DAndroid) varies by version and may also affect other autofill data. Restart Chrome if you changed it. A browser or system routing failure may prevent the provider from opening. If the provider offered an entry, check for other save options in the Android sheet.
+- Share only the diagnostic sentence, phone model, Android version, Chrome version and exact FileKey error. Never share recovery keys, account names, or vault files.
 
 ## Try a fresh vault and Nostr recovery
 

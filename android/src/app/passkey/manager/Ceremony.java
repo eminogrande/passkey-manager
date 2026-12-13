@@ -45,6 +45,15 @@ public final class Ceremony extends Activity {
         if (state != null) { finish(); return; }
         try {
             decodeRequest();
+            if (create) {
+                Handoff.mark(Handoff.Stage.OPENED);
+                JSONObject extensions = request.getJSONObject("options").optJSONObject("extensions");
+                if ("filekey.app".equals(rp) && (extensions == null || extensions.optJSONObject("prf") == null)) {
+                    Handoff.mark(Handoff.Stage.NO_PRF);
+                    fail("FileKey needs PRF for encryption. Chrome did not send it. No passkey was saved.");
+                    return;
+                }
+            }
             String prompt = "Verify your identity to " + (create ? "save a passkey" : "use a passkey")
                     + " for\n\n" + request.getString("origin");
             if (create) prompt += "\n\nAccount\n" +
@@ -66,6 +75,7 @@ public final class Ceremony extends Activity {
                     .setOnCancelListener(d -> finish())
                     .setPositiveButton("Verify", (d, i) -> Unlock.verify(this, () -> {
                         if (!active()) return;
+                        if (create) Handoff.mark(Handoff.Stage.VERIFIED);
                         verifiedAt = SystemClock.elapsedRealtime();
                         getWindow().getDecorView().postDelayed(()->{ if(active())finish(); },60_000);
                         if (create || wasDemo) submit(null);
@@ -73,6 +83,7 @@ public final class Ceremony extends Activity {
                     }, this::finish)).create();
             secureShow(dialog);
         } catch (Exception e) {
+            if (create) Handoff.mark(Handoff.Stage.REJECTED);
             fail("Use the stable Chrome app on an HTTPS site with a matching passkey domain.");
         }
     }
@@ -223,10 +234,12 @@ public final class Ceremony extends Activity {
                 }
                 runOnUiThread(() -> {
                     if (!active()) return;
+                    if (create) Handoff.mark(Handoff.Stage.SAVED);
                     setResult(RESULT_OK, result);
                     finish();
                 });
             } catch (Exception e) {
+                if (create) Handoff.mark(Handoff.Stage.FAILED);
                 runOnUiThread(() -> fail("Check your vault in Passkey Manager. This preview requires an exact website domain and ES256."));
             }
         }).start();

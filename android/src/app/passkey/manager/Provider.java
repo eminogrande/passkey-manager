@@ -40,6 +40,7 @@ public final class Provider extends CredentialProviderService {
         BeginCreateCredentialResponse.Builder response = new BeginCreateCredentialResponse.Builder();
         if (TYPE.equals(request.getType()) && !cancel.isCanceled() && Bridge.exists(this)) {
             response.addCreateEntry(new CreateEntry(entry(null)));
+            Handoff.mark(Handoff.Stage.OFFERED);
         }
         out.onResult(response.build());
     }
