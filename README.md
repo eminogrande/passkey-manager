@@ -4,6 +4,8 @@ Experimental Android and iOS passkey provider with a Mac backup viewer. **Use di
 
 [Android 0.1.6 APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/SHA256SUMS) · [iPhone and TestFlight setup from Mac or Linux](ios/README.md) · [Verification](VERIFICATION.md)
 
+**Connected iPhone?** [Install over USB from Terminal](ios/README.md#direct-usb-install-from-your-mac) with your Apple developer team. No local Xcode app required.
+
 ## Transfer from Apple Passwords on Mac
 
 The direct import test uses a **locally signed app with a credential provider extension**. The public DMG below is for Android restore and encrypted file tests. Use disposable passkeys only.

@@ -1,0 +1,117 @@
+#!/bin/bash
+# Local USB install. Only the public, checksum-pinned app comes from GitHub.
+set -euo pipefail
+set +x
+umask 077
+unset CDPATH PM_UNLOCK_DOMAIN
+cd "$(dirname "$0")/.."
+export GOWORK=off GOTOOLCHAIN=local GOPROXY=off
+export PM_BUNDLE=app.eminogrande.passkeymanager
+fail() { echo "$*" >&2; exit 1; }
+confirm() { local answer; read -r -p "$1 [y/N] " answer; [[ "$answer" == [Yy] ]] || exit 0; }
+[[ $(uname -s) == Darwin ]] || fail 'Run on the Mac connected to your iPhone.'
+export PATH="/opt/homebrew/opt/openssl@3/bin:/usr/local/opt/openssl@3/bin:$PATH"
+for tool in idevice_id ideviceinfo ideviceinstaller go openssl python3; do
+  command -v "$tool" >/dev/null || fail 'Run brew install libimobiledevice ideviceinstaller go openssl@3 first.'
+done
+[[ $(openssl version) == "OpenSSL 3."* ]] || fail 'Install Homebrew openssl@3.'
+go version | grep -Eq 'go1\.(2[5-9]|[3-9][0-9])([ .]|$)' || fail 'Use Go 1.25 or newer.'
+udid=$(idevice_id -l)
+[[ "$udid" =~ ^([0-9A-Fa-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16})$ ]] || fail 'Connect one unlocked iPhone by USB and tap Trust.'
+[[ $(ideviceinfo -u "$udid" -k ProductType) == iPhone* ]] || fail 'Unlock the iPhone, trust this Mac and try again.'
+version=$(ideviceinfo -u "$udid" -k ProductVersion)
+[[ ${version%%.*} -ge 18 ]] || fail 'iOS 18 or later is required.'
+echo "Connected to one iPhone running iOS $version."
+export PM_UDID="$udid"
+export PM_KEYS="${PM_KEYS:-$HOME/.config/pm-apple}"
+[[ "$PM_KEYS" == /* && ! -L "$PM_KEYS" ]] || fail 'Choose a private absolute directory.'
+mkdir -p -m 700 "$PM_KEYS"
+PM_KEYS=$(cd "$PM_KEYS" && pwd -P)
+[[ "$PM_KEYS/" != "$(pwd -P)/"* && $(stat -f %Lp "$PM_KEYS") == 700 && -O "$PM_KEYS" ]] || fail 'Use a private folder outside the checkout with mode 700.'
+
+tmp=$(mktemp -d)
+kc="$tmp/usb.keychain-db"
+cleanup() {
+  if [[ -f "$kc" ]]; then security delete-keychain "$kc" >/dev/null 2>&1 || true; fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+download() {
+  curl -fsSL --proto '=https' --retry 2 "$1" -o "$tmp/$2"
+  (cd "$tmp" && printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -)
+}
+download https://github.com/eminogrande/passkey-manager/releases/download/iphone-49158209061/iPhone-unsigned.zip iPhone-unsigned.zip 95e4206e31463397433a6a697d00337c91fe1a52ab15f039551587a2f3ce365c
+download https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer wwdr.cer dcf21878c77f4198e4b4614f03d696d89c66c66008d4244e1b99161aac91601f
+mkdir "$tmp/Payload"
+ditto -x -k "$tmp/iPhone-unsigned.zip" "$tmp/Payload"
+app="$tmp/Payload/PasskeyManager.app"
+extension="$app/PlugIns/PasskeyProvider.appex"
+[[ -x "$app/PasskeyManager" && -x "$extension/PasskeyProvider" ]] || fail 'Missing app or extension.'
+
+# On repeat installs the existing profiles suffice. No Apple API key is needed.
+if [[ ! -s "$PM_KEYS/usb-app.mobileprovision" || ! -s "$PM_KEYS/usb-provider.mobileprovision" ]]; then
+  ids="$PM_KEYS/usb.ids"
+  if [[ -f "$ids" && ! -L "$ids" ]]; then
+    read -r ASC_ISSUER ASC_KEY_ID < "$ids"
+  elif [[ -f "$PM_KEYS/setup.ids" && ! -L "$PM_KEYS/setup.ids" ]]; then
+    read -r _ ASC_ISSUER ASC_KEY_ID _ bundle < "$PM_KEYS/setup.ids"
+    [[ "$bundle" == "$PM_BUNDLE" ]] || fail 'Use a separate PM_KEYS folder for this app.'
+  else
+    echo 'In App Store Connect use a Team API key authorized to provision devices, IDs and distribution certificates (Admin).'
+    echo 'Keep AuthKey_<ID>.p8 in Downloads. Enter IDs only. Do not paste your key.'
+    open https://appstoreconnect.apple.com/access/integrations/api || true
+    read -r -p 'Issuer ID (UUID): ' ASC_ISSUER
+    read -r -p 'Key ID (10 characters): ' ASC_KEY_ID
+  fi
+  [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ ]] || fail 'Invalid API key ID.'
+  export ASC_ISSUER ASC_KEY_ID
+  key="AuthKey_$ASC_KEY_ID.p8"
+  if [[ ! -e "$PM_KEYS/$key" && ! -L "$PM_KEYS/$key" ]]; then
+    src="$HOME/Downloads/$key"
+    [[ -s "$src" && -f "$src" && ! -L "$src" ]] || fail "Save $key in Downloads first."
+    (set -C; cat "$src" > "$PM_KEYS/$key")
+    echo 'Saved a private copy. Secure the original key in Downloads.'
+  fi
+  confirm "Register or check $PM_BUNDLE and its AutoFill extension on your Apple team?"
+  go run ./ios/ci/apple usb-ids
+  if [[ ! -e "$ids" ]]; then (set -C; printf '%s %s\n' "$ASC_ISSUER" "$ASC_KEY_ID" > "$ids"); fi
+  open https://developer.apple.com/account/resources/identifiers/list || true
+  echo 'Register the App Group above if missing. Assign it to BOTH app IDs, save and return here.'
+  echo 'Apple may count the phone against your annual device limit. An Apple Distribution certificate and two ad hoc profiles will be created if missing.'
+  confirm 'App Group assigned and ready to register the connected phone and provision it?'
+  go run ./ios/ci/apple usb
+fi
+
+for file in distribution.p12 password.txt usb-{app,provider}.mobileprovision; do
+  [[ -s "$PM_KEYS/$file" && -f "$PM_KEYS/$file" && ! -L "$PM_KEYS/$file" ]] || fail "Invalid signing file $file."
+done
+for target in app provider; do
+  security cms -D -i "$PM_KEYS/usb-$target.mobileprovision" -o "$tmp/$target.plist"
+done
+openssl pkcs12 -in "$PM_KEYS/distribution.p12" -passin "file:$PM_KEYS/password.txt" -clcerts -nokeys |
+  openssl x509 -outform DER -out "$tmp/leaf.der"
+identity=$(python3 -I ios/ci/usb.py "$tmp")
+pass=$(openssl rand -hex 32)
+security create-keychain -p "$pass" "$kc"
+security unlock-keychain -p "$pass" "$kc"
+security import "$tmp/wwdr.cer" -k "$kc"
+security import "$PM_KEYS/distribution.p12" -P "$(cat "$PM_KEYS/password.txt")" -k "$kc" -T /usr/bin/codesign
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$kc" >/dev/null
+unset pass
+sign() {
+  cp "$PM_KEYS/usb-$1.mobileprovision" "$2/embedded.mobileprovision"
+  codesign --force --sign "$identity" --keychain "$kc" --timestamp=none --generate-entitlement-der \
+    --entitlements "$tmp/$1.entitlements" "$2"
+  codesign --verify --strict "$2"
+}
+sign provider "$extension"
+sign app "$app"
+codesign --verify --deep --strict "$app"
+ipa="$PM_KEYS/PasskeyManager-USB.ipa"
+(cd "$tmp" && /usr/bin/zip -qr PasskeyManager.ipa Payload)
+mv "$tmp/PasskeyManager.ipa" "$ipa"
+echo "Signed for this iPhone only. Keep $ipa private."
+confirm 'Install or update Passkey Manager on the connected iPhone?'
+ideviceinstaller -u "$udid" install "$ipa"
+ideviceinstaller -u "$udid" -b "$PM_BUNDLE" -a CFBundleIdentifier list | grep -Fx "$PM_BUNDLE" >/dev/null || fail 'Could not verify the installed bundle.'
+echo 'Installed. Enable Passkey Manager under Settings → General → AutoFill & Passwords.'

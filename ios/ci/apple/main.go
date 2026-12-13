@@ -33,12 +33,14 @@ type portal struct {
 	base, dir, token string
 	client           *http.Client
 	associated       bool
+	device           string // Apple resource ID for one registered USB test device
 }
 type resource struct {
 	ID, Type   string
 	Attributes struct {
 		Identifier, Platform, CapabilityType, CertificateType, CertificateContent string
 		Name, ProfileState, ProfileType, ProfileContent                           string
+		UDID, DeviceClass, Status                                                 string
 	}
 }
 
@@ -338,9 +340,39 @@ func (p portal) distribution() (resource, error) {
 	return row, err
 }
 
+// Only the local usb command registers a device. Never include its UDID in logs.
+func (p portal) register(udid string) (string, error) {
+	if !regexp.MustCompile(`(?i)^([0-9a-f]{40}|[0-9a-f]{8}-[0-9a-f]{16})$`).MatchString(udid) {
+		return "", errors.New("connect exactly one iPhone via USB")
+	}
+	rows, err := p.list("devices", url.Values{"filter[udid]": {udid}})
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		row, err := p.create("devices", object{"udid": udid, "platform": "IOS", "name": "Passkey Manager iPhone"}, nil)
+		if err != nil {
+			return "", err
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 1 {
+		a := rows[0].Attributes
+		if rows[0].ID != "" && strings.EqualFold(a.UDID, udid) && a.Platform == "IOS" && a.Status == "ENABLED" && a.DeviceClass == "IPHONE" {
+			return rows[0].ID, nil
+		}
+	}
+	return "", errors.New("check that this iPhone is enabled on the Apple developer team")
+}
+
 func (p portal) profile(file, bundle, id, certID string) error {
 	name := label(bundle + " " + certID)
-	if p.associated && bundle == p.base {
+	kind := "IOS_APP_STORE"
+	if p.device != "" {
+		kind = "IOS_APP_ADHOC"
+		name = label(bundle + " " + certID + " usb " + p.device)
+		file = "usb-" + file
+	} else if p.associated && bundle == p.base {
 		// Keep the original profile intact when adding the capability later.
 		name = label(bundle + " " + certID + " associated")
 		file = "app-domains.mobileprovision"
@@ -356,7 +388,10 @@ func (p portal) profile(file, bundle, id, certID string) error {
 	if len(rows) == 0 && previous == nil {
 		links := bundleLink(id)
 		links["certificates"] = object{"data": []object{{"type": "certificates", "id": certID}}}
-		row, err := p.create("profiles", object{"name": name, "profileType": "IOS_APP_STORE"}, links)
+		if p.device != "" {
+			links["devices"] = object{"data": []object{{"type": "devices", "id": p.device}}}
+		}
+		row, err := p.create("profiles", object{"name": name, "profileType": kind}, links)
 		if err != nil {
 			return err
 		}
@@ -367,7 +402,7 @@ func (p portal) profile(file, bundle, id, certID string) error {
 	}
 	a := rows[0].Attributes
 	blob, err := base64.StdEncoding.DecodeString(a.ProfileContent)
-	if err != nil || len(blob) == 0 || a.Name != name || a.ProfileState != "ACTIVE" || a.ProfileType != "IOS_APP_STORE" {
+	if err != nil || len(blob) == 0 || a.Name != name || a.ProfileState != "ACTIVE" || a.ProfileType != kind {
 		return fmt.Errorf("invalid Apple profile for %s", bundle)
 	}
 	// Check the CMS signature and expected IDs. Xcode CI also checks the
@@ -390,11 +425,22 @@ func (p portal) run(action string) error {
 	ids := make([]string, 2)
 	names := []string{p.base, p.base + ".provider"}
 	for i, name := range names {
-		id, err := p.bundle(name, action == "ids")
+		id, err := p.bundle(name, action == "ids" || action == "usb-ids")
 		if err != nil {
 			return err
 		}
 		ids[i] = id
+	}
+	if action == "usb-ids" {
+		fmt.Printf("In Apple Developer, assign group.%s to both %s and %s.\n", p.base, names[0], names[1])
+		return nil
+	}
+	if action == "usb" {
+		device, err := p.register(os.Getenv("PM_UDID"))
+		if err != nil {
+			return err
+		}
+		p.device = device
 	}
 	if action == "ids" {
 		fmt.Printf("In Apple Developer, register group.%s and assign it to both %s and %s.\nCreate the app in App Store Connect using %s. Then run the signing step.\n", p.base, names[0], names[1], p.base)
@@ -414,8 +460,8 @@ func (p portal) run(action string) error {
 }
 
 func setup() error {
-	if len(os.Args) != 2 || (os.Args[1] != "ids" && os.Args[1] != "signing") {
-		return errors.New("usage: go run ./ios/ci/apple ids|signing")
+	if len(os.Args) != 2 || (os.Args[1] != "ids" && os.Args[1] != "signing" && os.Args[1] != "usb-ids" && os.Args[1] != "usb") {
+		return errors.New("usage: go run ./ios/ci/apple ids|signing|usb-ids|usb")
 	}
 	base, dir := os.Getenv("PM_BUNDLE"), os.Getenv("PM_KEYS")
 	issuer, kid := os.Getenv("ASC_ISSUER"), os.Getenv("ASC_KEY_ID")
@@ -458,7 +504,7 @@ func setup() error {
 		return errors.New("cannot exclusively lock PM_KEYS")
 	}
 	p := portal{base: base, dir: dir, client: &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	p.associated = os.Getenv("PM_UNLOCK_DOMAIN") != ""
+	p.associated = !strings.HasPrefix(os.Args[1], "usb") && os.Getenv("PM_UNLOCK_DOMAIN") != ""
 	p8, err := p.read("AuthKey_" + kid + ".p8")
 	if err != nil {
 		return err

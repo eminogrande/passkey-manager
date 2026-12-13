@@ -34,6 +34,7 @@ jobs:
         run: |
           ./ios/ci/build.sh iphoneos go
           ./ios/ci/build.sh iphoneos app
+          python3 -B tests/ios-usb.py "$RUNNER_TEMP/pm-iphoneos/Derived/Build/Products/Release-iphoneos/PasskeyManager.app"
   simulator:
     runs-on: macos-26
     timeout-minutes: 25

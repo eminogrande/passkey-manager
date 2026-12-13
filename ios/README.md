@@ -4,6 +4,25 @@
 
 [Hosted builds](https://github.com/eminogrande/passkey-manager/actions/workflows/ios.yml) · [Apple Developer](https://developer.apple.com/account/resources/identifiers/list) · [App Store Connect](https://appstoreconnect.apple.com/apps) · [TestFlight](https://testflight.apple.com/)
 
+## Direct USB install from your Mac
+
+Use **this** route for a connected iPhone on iOS 18+. No full Xcode, GitHub login, App Store listing, TestFlight or Mac preview is needed. Use a trusted Mac with Homebrew and Apple's Command Line Tools. If you already have the latest checkout, run the first and last commands in it.
+
+```sh
+brew install ideviceinstaller libimobiledevice openssl@3 go
+git clone --depth 1 https://github.com/eminogrande/passkey-manager.git pm-phone
+cd pm-phone
+./ios/usb
+```
+
+1. Unlock the iPhone, connect it by USB and tap **Trust**. Disconnect other iPhones and iPads. The script checks the device and verifies the public [unsigned iOS build](https://github.com/eminogrande/passkey-manager/releases/tag/iphone-49158209061) by SHA-256. That archive alone cannot be installed.
+2. The script opens [App Store Connect → Users and Access → Integrations](https://appstoreconnect.apple.com/access/integrations/api). Use a team API key with distribution provisioning access (Admin). An Account Holder may first need to enable API access. Download the original `AuthKey_<ID>.p8` once to Downloads and enter only the Issuer ID and Key ID locally. Secure the original. The account must have permission to register devices, IDs, certificates and profiles. Never send keys or passwords in chat.
+3. Confirm registration of the app and provider identifiers. In [Apple Developer → Identifiers](https://developer.apple.com/account/resources/identifiers/list), select App Groups and create `group.app.eminogrande.passkeymanager` if missing. Under App IDs, select **App Groups → Configure** and save that group for **both** `app.eminogrande.passkeymanager` and `app.eminogrande.passkeymanager.provider`.
+4. Confirm registration of the attached phone. Apple limits annual device registrations and active distribution certificates. The installer uses an existing matching certificate in the private signing directory or creates one and requests two device-specific profiles. It signs the extension first, signs the app and asks before USB installation. If iOS requires Developer Mode, follow the device prompt in Settings → Privacy & Security and restart.
+5. Enable **Passkey Manager** in **Settings → General → AutoFill & Passwords**. Follow the [two-device test](#two-device-acceptance-test). This USB preview supports Android recovery QR and Safari. The separate Apple Passwords master-recovery feature requires a custom associated-domain build.
+
+For this phone run `./ios/usb` again to reuse the signing assets. Protect `~/.config/pm-apple` and keep it outside the checkout. It contains the signing key, password, provisioning key, profiles and a private `PasskeyManager-USB.ipa` with your device ID. It is shared with the TestFlight configuration. The script has no GitHub write access requirement and sends device registration only to Apple. It will stop on a different phone, an expired profile or a mismatch. No other certificates are revoked.
+
 ## First run on your Mac
 
 Use **Terminal** with Homebrew already installed. The Mac opens Apple and GitHub pages for you. Xcode runs on GitHub.

@@ -75,7 +75,7 @@ func TestPortal(t *testing.T) {
 		return base64.StdEncoding.EncodeToString(signed)
 	}
 	bundles, profiles, caps := map[string][]object{}, map[string][]object{}, map[string][]object{}
-	var certificates []object
+	var certificates, devices []object
 	posts := 0
 	names := map[string]string{"B1": p.base, "B2": p.base + ".provider"}
 	p.client = &http.Client{Transport: transport(func(r *http.Request) *http.Response {
@@ -90,6 +90,11 @@ func TestPortal(t *testing.T) {
 				rows = append(rows, bundles[r.URL.Query().Get("filter[identifier]")]...)
 			case "bundleIds/B1/bundleIdCapabilities", "bundleIds/B2/bundleIdCapabilities":
 				rows = append(rows, caps[strings.Split(path, "/")[1]]...)
+			case "devices":
+				if r.URL.Query().Get("filter[udid]") != "00001234-ABCDEF0123456789" {
+					t.Fatal("unexpected device request")
+				}
+				rows = append(rows, devices...)
 			case "certificates":
 				rows = append(rows, certificates...)
 			case "profiles":
@@ -110,6 +115,7 @@ func TestPortal(t *testing.T) {
 				Relationships struct {
 					BundleID     struct{ Data resource }
 					Certificates struct{ Data []resource }
+					Devices      struct{ Data []resource }
 				}
 			}
 		}
@@ -154,7 +160,22 @@ func TestPortal(t *testing.T) {
 			failure := response(nil)
 			failure.StatusCode = 503
 			return failure
+		case "devices":
+			if attrs["udid"] != "00001234-ABCDEF0123456789" || attrs["platform"] != "IOS" {
+				t.Fatal("unexpected registration")
+			}
+			row["id"] = "phone"
+			attrs["status"], attrs["deviceClass"] = "ENABLED", "IPHONE"
+			devices = append(devices, row)
 		case "profiles":
+			linked := req.Data.Relationships.Devices.Data
+			if len(devices) > 0 {
+				if attrs["profileType"] != "IOS_APP_ADHOC" || len(linked) != 1 || linked[0].ID != "phone" || linked[0].Type != "devices" {
+					t.Fatal("wrong USB profile")
+				}
+			} else if len(linked) != 0 || attrs["profileType"] != "IOS_APP_STORE" {
+				t.Fatal("wrong store profile")
+			}
 			if names[id] == "" || req.Data.Relationships.Certificates.Data[0].ID != "stub" {
 				t.Fatal("wrong profile linkage")
 			}
@@ -220,8 +241,31 @@ func TestPortal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	p.associated = false
+	t.Setenv("PM_UDID", "invalid")
+	if p.run("usb") == nil || posts != 11 {
+		t.Fatal("invalid device accepted")
+	}
+	t.Setenv("PM_UDID", "00001234-ABCDEF0123456789")
+	for range 2 {
+		if err := p.run("usb"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if posts != 14 || len(devices) != 1 {
+		t.Fatal("duplicate registration, profile or certificate")
+	}
+	for _, f := range []string{"usb-app.mobileprovision", "usb-provider.mobileprovision"} {
+		if b, err := p.read(f); err != nil || len(b) == 0 {
+			t.Fatal("missing usb profile")
+		}
+	}
+	devices[0]["attributes"].(object)["status"] = "DISABLED"
+	if p.run("usb") == nil || posts != 14 {
+		t.Fatal("disabled device accepted")
+	}
 	certificates = nil
-	if err := p.run("signing"); err == nil || posts != 11 {
+	if err := p.run("signing"); err == nil || posts != 14 {
 		t.Fatal("replaced an unknown signing identity")
 	}
 }
