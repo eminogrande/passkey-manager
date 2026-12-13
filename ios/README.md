@@ -4,21 +4,39 @@
 
 [Hosted builds](https://github.com/eminogrande/passkey-manager/actions/workflows/ios.yml) · [Apple Developer](https://developer.apple.com/account/resources/identifiers/list) · [App Store Connect](https://appstoreconnect.apple.com/apps) · [TestFlight](https://testflight.apple.com/)
 
-## Routine builds
+## Quick start from Linux
 
-From Linux with Git and an authenticated [GitHub CLI](https://cli.github.com/), after the one-time setup below:
+Use Git, [GitHub CLI](https://cli.github.com/), Bash, Go 1.25+ and OpenSSL 3. You need an Apple Developer membership, access to Certificates, Identifiers & Profiles, and a GitHub login that can manage environments and Actions secrets in `eminogrande/passkey-manager`.
 
 ```sh
+gh auth login
 git clone https://github.com/eminogrande/passkey-manager.git
 cd passkey-manager
-./ios/pm test       # simulator and unsigned device build, no Apple credentials
-./ios/pm flight     # repeat the checks, sign and upload an internal TestFlight build
-./ios/pm status     # show recent workflow runs
+./ios/pm setup
 ```
 
-Both commands dispatch the committed **main** branch. Local edits are not uploaded. Push reviewed changes first. The workflow runs Apple's SDK and Xcode command-line tools on GitHub-hosted macOS. You do not need a Mac, Xcode, an attached iPhone or a registered device UDID to build. The upload job uses a fresh runner. It runs only after a manual dispatch from main with the TestFlight option enabled. The build number includes the workflow run number and attempt.
+The wizard checks or creates a **main-only** GitHub environment named `testflight`. If GitHub returns 403, check that your own GitHub CLI login can manage that repository’s environments, variables and secrets. No Apple credentials are needed for this check.
+
+1. At the prompt, open [Apple’s API keys page](https://appstoreconnect.apple.com/access/integrations/api). Download two **team** keys into `~/Downloads` with the original `AuthKey_<ID>.p8` names. Use an Admin provisioning key and a separate Developer upload key. Enter the [Team ID](https://developer.apple.com/account/), Issuer UUID and the two key IDs locally. Do not paste private keys into a terminal or chat.
+2. The wizard copies the keys into the private directory `~/.config/pm-apple` and registers the app and extension IDs. Secure the originals in Downloads. In [Apple Developer](https://developer.apple.com/account/resources/identifiers/list), create the printed App Group and assign it to **both** IDs. In [App Store Connect](https://appstoreconnect.apple.com/apps), create the iOS app using the **base** ID.
+3. Return to the terminal. Confirm signing, then confirm GitHub configuration and the upload. The provisioning key stays local. The wizard puts the upload key and distribution signing material into the restricted GitHub environment. The hosted Mac runs the checks, signs the app and extension, and exports the archive directly to App Store Connect. The public repository never gets an IPA or signing files.
+4. After processing, open **App Store Connect → your app → TestFlight**. Complete export compliance, create an internal group, add your account and the build, and enable automatic distribution for future builds if desired. Install [TestFlight](https://apps.apple.com/app/testflight/id899247664) on the iPhone and accept the invitation. Then follow the [pairing test](#two-device-acceptance-test).
+
+Run `./ios/pm setup` again with the same IDs to resume. To use a different bundle ID, set `PM_BUNDLE` before the first run. The default is `app.eminogrande.passkeymanager`. Keep the private directory outside the checkout. Review the code on `main` before granting signing access.
+
+## Routine builds
+
+```sh
+./ios/pm test       # simulator and unsigned device checks
+./ios/pm flight     # check, sign and submit to internal TestFlight
+./ios/pm status     # show recent hosted runs
+```
+
+Both build commands use the committed **main** branch. Apple’s SDK and Xcode run on GitHub-hosted macOS. You need no local Mac, Xcode install or device UDID. The upload job runs only on a manual dispatch from main with TestFlight selected, after both checks pass. Apple processes the build separately.
 
 ## One-time setup from Linux
+
+The following individual commands are an alternative to the [guided setup](#quick-start-from-linux).
 
 Use an Apple Developer Program team with current agreements, App Store Connect access and permission to manage Certificates, Identifiers & Profiles. Use a GitHub admin login for `eminogrande/passkey-manager`. Review the checkout before giving a public repository access to any signing assets. Protect main and restrict who can approve changes to the workflow and build scripts. **Protect the entire private directory.** It contains the signing key and password together. Never commit, paste, or attach these files to issues or chats.
 

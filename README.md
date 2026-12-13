@@ -4,6 +4,16 @@ Experimental Android and iOS passkey provider. **Use disposable accounts and tes
 
 [Android 0.1.6 APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/SHA256SUMS) · [iPhone and TestFlight setup from Linux](ios/README.md) · [Verification](VERIFICATION.md)
 
+## Install from Linux
+
+For Android, use the signed APK above or install it from this checkout on an authorized phone with USB debugging enabled.
+
+```sh
+(cd downloads/v0.1.6 && sha256sum -c SHA256SUMS) && adb install -r downloads/v0.1.6/PasskeyManager.apk
+```
+
+For iPhone, run [`./ios/pm setup`](ios/README.md#quick-start-from-linux) once, then `./ios/pm flight` for later builds. TestFlight accepts iOS builds only. The hosted Mac exports the signed archive directly to Apple.
+
 ## Save and use a passkey
 
 1. Install the update over your previous APK on a 64-bit Android 14+ phone with a screen lock. Keep your app data. Open Passkey Manager and enable it as a credential provider in the same profile as your browser. The gear → **Android provider** opens this setting.
@@ -17,7 +27,7 @@ On Android 15+ RestlessOS without Play services, use [Vanadium](https://github.c
 ## Pair an Android vault with an iPhone
 
 1. **Android** — Open the gear → **Auto backup · Off**. Review the destinations and choose **Back up and enable**. Verify with your screen lock. Wait for a relay acknowledgment. To publish just once, use **Sync with Nostr** instead.
-2. **iPhone** — Install the [internal TestFlight build after signing](ios/README.md#one-time-setup-from-linux). Enable Passkey Manager in **Settings → General → AutoFill & Passwords**. In a fresh app installation choose **Restore from Nostr → Scan recovery QR** before creating a separate vault.
+2. **iPhone** — Install the [internal TestFlight build after signing](ios/README.md#quick-start-from-linux). Enable Passkey Manager in **Settings → General → AutoFill & Passwords**. In a fresh app installation choose **Restore from Nostr → Scan recovery QR** before creating a separate vault.
 3. **Android** — In a private place choose **Show recovery key** and verify. Scan the code inside Passkey Manager on the iPhone. The code hides after 60 seconds. For manual entry, choose **Show text**. Record this 43-character key offline. Never send a photo or paste it into chat.
 4. **iPhone** — Check the relay selection, choose **Restore**, and verify on the device. In Safari, use the restored passkey in [FileKey](https://filekey.app/web/) to open a disposable file encrypted on Android. Keep the original device until you verify recovery.
 

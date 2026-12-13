@@ -1,5 +1,9 @@
 # Verification record
 
+## Terminal deployment
+
+The [guided setup test](tests/ios-setup.sh) uses generated local keys, real OpenSSL validation and simulated GitHub and provisioning commands. It checks environment restrictions, denied access, stopping before signing or upload, a successful dispatch and rejection of duplicate key material. Run it on Linux with `./tests/ios-setup.sh`. Apple API interactions in the Go tests use fixtures. The signing and TestFlight upload steps still require the owner’s real Apple account setup.
+
 ## Android 0.1.6, QR recovery and automatic publication
 
 - The signed APK has Android version code 7, retains the previous signer and passes v3 signature verification and 16 KiB alignment. The APK includes the 🔐 launcher, splash and provider resources. It adds permission to check connectivity and persist a scheduled job across restart. It has no camera permission. Only the iPhone restore flow requests camera access.

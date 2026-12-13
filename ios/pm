@@ -8,6 +8,22 @@ repo=eminogrande/passkey-manager
 export GH_HOST=github.com GOTOOLCHAIN=local GOPROXY=off GOWORK=off
 unset GH_DEBUG
 fail() { echo "$*" >&2; exit 1; }
+prepare_environment() {
+  envpath="repos/$repo/environments/testflight"
+  # Only create after listing every page. Never PUT over an existing policy.
+  found=$(gh api --paginate "repos/$repo/environments" --jq '.environments[]|select((.name|ascii_downcase)=="testflight")|.name')
+  if [[ -z "$found" ]]; then
+    gh api -X PUT "$envpath" --silent --input - <<'JSON'
+{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+JSON
+    gh api -X POST "$envpath/deployment-branch-policies" -f name=main -f type=branch --silent
+  fi
+  restricted=$(gh api "$envpath" --jq '.deployment_branch_policy.custom_branch_policies')
+  [[ "$restricted" == true ]] || fail 'Restrict the testflight environment to the main branch first.'
+  policy=$(gh api "$envpath/deployment-branch-policies" --jq '(.total_count==1 and .branch_policies[0].name=="main" and .branch_policies[0].type=="branch")')
+  [[ "$policy" == true ]] || fail 'Allow exactly the main branch in the testflight environment.'
+}
+
 case "${1:-}" in
   test|flight)
     upload=false
@@ -17,16 +33,28 @@ case "${1:-}" in
     exit ;;
   status)
     exec gh run list --repo "$repo" --workflow ios.yml --limit 5 ;;
+  setup)
+    for tool in git gh go openssl; do
+      command -v "$tool" >/dev/null || fail "Install $tool first. See ios/README.md."
+    done
+    gh auth status --hostname github.com >/dev/null 2>&1 || fail 'Run gh auth login first.'
+    [[ $(openssl version) == "OpenSSL 3."* ]] || fail 'Use OpenSSL 3 for Apple signing.'
+    echo "Checking the main-only testflight environment in $repo."
+    prepare_environment
+    gh api "repos/$repo/environments/testflight/secrets" --silent
+    gh api "repos/$repo/environments/testflight/variables" --silent
+    export PM_KEYS="${PM_KEYS:-$HOME/.config/pm-apple}"
+    mkdir -p -m 700 "$PM_KEYS"
+    ;;
   ids|signing|configure) ;;
-  *) fail 'Usage: ./ios/pm ids | signing | configure | test | flight | status' ;;
+  *) fail 'Usage: ./ios/pm setup | ids | signing | configure | test | flight | status' ;;
 esac
 : "${PM_KEYS:?Set PM_KEYS to a private absolute directory outside the checkout}"
-: "${ASC_ISSUER:?}"
 if [[ "$1" == configure ]]; then
   : "${ASC_UPLOAD_KEY_ID:?Set the separate Developer-role upload key ID}"
   [[ "$ASC_UPLOAD_KEY_ID" != "${ASC_KEY_ID:-}" ]] || fail "Keep the local provisioning key out of GitHub. Use a different upload key."
   export ASC_KEY_ID=$ASC_UPLOAD_KEY_ID
-else
+elif [[ "$1" != setup ]]; then
   : "${ASC_KEY_ID:?Set the local provisioning key ID}"
 fi
 export PM_BUNDLE=${PM_BUNDLE:-app.eminogrande.passkeymanager}
@@ -35,6 +63,48 @@ PM_KEYS=$(cd "$PM_KEYS" && pwd -P)
 export PM_KEYS
 [[ "$PM_KEYS/" != "$(pwd -P)/"* && $(stat -c %a "$PM_KEYS") == 700 && -O "$PM_KEYS" ]] || fail 'Use an owned directory outside this checkout with permissions 700.'
 [[ "$PM_BUNDLE" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || fail 'Invalid bundle identifier.'
+if [[ "$1" == setup ]]; then
+  echo "Use your own terminal. Enter IDs only. Never paste a key or password."
+  echo "Apple membership and Team ID: https://developer.apple.com/account/"
+  echo "Team API keys and Issuer ID: https://appstoreconnect.apple.com/access/integrations/api"
+  echo "Download two team keys into ~/Downloads. Keep the provisioning key local."
+  read -r -p 'Apple Team ID: ' PM_TEAM
+  read -r -p 'Issuer UUID: ' ASC_ISSUER
+  read -r -p 'Admin provisioning key ID: ' ASC_KEY_ID
+  read -r -p 'Separate Developer upload key ID: ' ASC_UPLOAD_KEY_ID
+  export PM_TEAM ASC_ISSUER ASC_KEY_ID ASC_UPLOAD_KEY_ID
+  [[ "$PM_TEAM" =~ ^[A-Z0-9]{10}$ && "$ASC_KEY_ID" != "$ASC_UPLOAD_KEY_ID" ]] || fail 'Check the Team ID and use separate API keys.'
+  for id in "$ASC_KEY_ID" "$ASC_UPLOAD_KEY_ID"; do
+    [[ "$id" =~ ^[A-Z0-9]{10}$ ]] || fail 'Invalid Apple key ID.'
+    file="AuthKey_${id}.p8"
+    if [[ ! -e "$PM_KEYS/$file" && ! -L "$PM_KEYS/$file" ]]; then
+      src="$HOME/Downloads/$file"
+      [[ -s "$src" && -f "$src" && ! -L "$src" ]] || fail "Place $file in $PM_KEYS or ~/Downloads."
+      (set -C; cat "$src" > "$PM_KEYS/$file")
+      echo "Private copy saved. Secure the original $file in Downloads."
+    fi
+    [[ -f "$PM_KEYS/$file" && ! -L "$PM_KEYS/$file" ]] || fail 'Use regular key files.'
+    openssl pkey -in "$PM_KEYS/$file" -check -noout >/dev/null
+  done
+  public_key() { openssl pkey -in "$PM_KEYS/AuthKey_${1}.p8" -pubout -outform DER | openssl dgst -sha256; }
+  admin=$(public_key "$ASC_KEY_ID")
+  upload=$(public_key "$ASC_UPLOAD_KEY_ID")
+  [[ "$admin" != "$upload" ]] || fail 'Both files contain the same key. Use a separate upload key.'
+  echo "Registering $PM_BUNDLE and $PM_BUNDLE.provider on your Apple team."
+  ./ios/pm ids
+  echo 'App Groups: https://developer.apple.com/account/resources/identifiers/list'
+  echo 'New iOS app: https://appstoreconnect.apple.com/apps'
+  echo 'After assigning the same group to both IDs and creating the app, continue to signing.'
+  read -r -p 'Create or reuse the distribution certificate and profiles? [y/N] ' reply
+  [[ "$reply" == [Yy] ]] || exit 0
+  ./ios/pm signing
+  echo "This stores the upload key, signing certificate and profiles in $repo (testflight)."
+  read -r -p 'Configure GitHub and submit an internal TestFlight build from main? [y/N] ' reply
+  [[ "$reply" == [Yy] ]] || exit 0
+  ./ios/pm configure
+  exec ./ios/pm flight
+fi
+: "${ASC_ISSUER:?}"
 [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ && "$ASC_ISSUER" =~ ^[0-9a-fA-F-]{36}$ ]] || fail 'Check ASC_KEY_ID and ASC_ISSUER.'
 if [[ "$1" != configure ]]; then exec go run ./ios/ci/apple "$1"; fi
 
@@ -47,19 +117,7 @@ for file in "$key" distribution.p12 password.txt app.mobileprovision provider.mo
 done
 openssl pkey -in "$key" -check -noout >/dev/null
 openssl pkcs12 -in distribution.p12 -passin file:password.txt -noout -legacy
-envpath="repos/$repo/environments/testflight"
-# Only create after listing every page. Never PUT over an existing policy.
-found=$(gh api --paginate "repos/$repo/environments" --jq '.environments[]|select((.name|ascii_downcase)=="testflight")|.name')
-if [[ -z "$found" ]]; then
-  gh api -X PUT "$envpath" --silent --input - <<'JSON'
-{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
-JSON
-  gh api -X POST "$envpath/deployment-branch-policies" -f name=main -f type=branch --silent
-fi
-restricted=$(gh api "$envpath" --jq '.deployment_branch_policy.custom_branch_policies')
-[[ "$restricted" == true ]] || fail 'Restrict the testflight environment to the main branch first.'
-policy=$(gh api "$envpath/deployment-branch-policies" --jq '(.total_count==1 and .branch_policies[0].name=="main" and .branch_policies[0].type=="branch")')
-[[ "$policy" == true ]] || fail 'Allow exactly the main branch in the testflight environment.'
+prepare_environment
 for name in PM_BUNDLE PM_TEAM ASC_KEY_ID ASC_ISSUER; do
   gh variable set "$name" --body "${!name}" --repo "$repo" --env testflight
 done
