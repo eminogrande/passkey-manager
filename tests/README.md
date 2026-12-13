@@ -1,0 +1,48 @@
+# FileKey interoperability test
+
+This harness runs [FileKey 1.13.1](https://github.com/RockwellShah/filekey/tree/697e968230f87b921cf1d857184bd83ad5642806/reference) directly on Node.js. It runs the upstream web enrollment and assertion code plus the upstream encryption and decryption code. A test adapter implements the browser's `navigator.credentials` boundary by launching a new Go provider process per request. Device A uses the local root passkey. Device B receives only an encrypted vault and recovery key. One assertion uses the privileged client data hash path.
+
+This is a host integration test. It cannot verify actual Chrome or Credential Manager transport, a hardware user-verification prompt, Google Password Manager exports, or relay availability. The CXF sample is synthetic. All credentials in the demo are public. Never use them for personal files.
+
+### Reproduce
+
+From the Passkey Manager project root, use Go 1.25 or newer, Node.js 24, npm and Git. The isolated test directory contains seven npm packages used by upstream FileKey and the TypeScript compiler. The preparation script uses the exact versions and integrity hashes from FileKey's lock file and disables package lifecycle scripts. Those packages stay out of the APK and Go module.
+
+```sh
+set -eu
+project="$PWD"
+scratch="$(mktemp -d)"
+GOPROXY=off CGO_ENABLED=0 go build -buildvcs=false -o "$scratch/pmtool" ./cmd/pm
+cd "$scratch"
+git init --quiet
+git fetch --depth=1 https://github.com/RockwellShah/filekey.git 697e968230f87b921cf1d857184bd83ad5642806
+git checkout FETCH_HEAD -- reference
+node "$project/tests/filekey-prepare.mjs"
+node "$project/tests/filekey.mjs" ./pmtool --verify-demo "$project/tests/demo" "$project/android/assets"
+```
+
+The final command works offline after setup. It verifies enrollment, four assertion signatures, stable PRF output, stable Nostr identity, byte-for-byte recovery of self-encrypted and shared 131,091-byte files, rejection of tampered inputs, and migration from synthetic CXF with and without HMAC credentials. It opens the Android demo assets and checks the decrypted file against `tests/demo/demo.txt`.
+
+The shipped public demo has a SHA-256 digest of `5121e8499e90bec9ffcb804d67de2d383dee80dd9132913ebe07586a059b78d5` over its 32-byte WebAuthn PRF output. For a new disposable fixture, run `node "$project/tests/filekey.mjs" ./pmtool --make-demo fresh-demo` from the same scratch directory. New fixtures use random keys and will only work together with their own matching PKV and key.
+
+To exercise two builds in one run, set `PM_SECOND_TOOL` to the second executable or an emulator wrapper. The script switches tools after file encryption. Each wrapper should pipe one JSON request on standard input and one JSON reply on standard output. For our cross-architecture run, the first process was the x86-64 APK payload and the second was the ARM64 APK payload under QEMU user emulation. Both used Linux ELF loaders. This checks the payloads independently of Android system services.
+
+### Include the Nostr round trip
+
+After the setup above, run this in the same scratch directory. The relay binds to loopback and stores one synthetic NIP-78 event in memory. The test provides its own local TLS certificate to the child processes only. No public relay receives test material.
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -keyout stub.key -out stub.pem -days 1 \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost"
+python3 "$project/tests/loopback.py" stub.pem stub.key > relay.log &
+relaypid=$!
+sleep 1
+SSL_CERT_FILE="$PWD/stub.pem" PM_RELAY_IP=127.0.0.1 PM_LOCAL_TEST_PORT="$(head -1 relay.log)" \
+  node "$project/tests/filekey.mjs" ./pmtool --verify-demo "$project/tests/demo" "$project/android/assets"
+wait "$relaypid"
+cat relay.log
+```
+
+The test runner can switch executables for the second device by setting PM_SECOND_TOOL to a program that accepts JSON on stdin and returns a single JSON response on stdout. For emulator testing, extract lib/x86_64/libpm.so from the signed APK and push it and the public stub.pem to a fresh Android test emulator. Use `adb reverse tcp:PORT tcp:PORT` with the local relay port. Pass a wrapper as PM_SECOND_TOOL that runs the pushed executable using `adb shell -T` with PM_RELAY_IP=127.0.0.1 and SSL_CERT_FILE set to the emulator path of the public stub.pem. Remove the test port mapping afterwards. No device-wide certificates or trust changes are needed.
+
+The separate internal `PROBE=1` APK can exercise a real framework request using synthetic FileKey options. Set a screen lock and enable the provider on a fresh emulator. Use `adb shell am start -n app.passkey.manager/.Probe --es mode get` in public demo mode, or use mode `create` after creating an empty vault. This client deliberately impersonates a test RP within its own app. It is excluded from the phone build.

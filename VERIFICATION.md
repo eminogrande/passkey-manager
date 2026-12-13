@@ -1,0 +1,27 @@
+# Verification record
+
+Scope is a disposable Android 14+ prototype. The release APK is signed with a development certificate. The source bundle excludes the private signing key and the internal test APK.
+
+## Passed
+
+- Android build tools verified the APK signature and alignment. Package name is app.passkey.manager. The ARM64 and x86-64 native executables extracted from the APK matched the tested binaries.
+- Android 14 AOSP x86-64 emulator installed the signed APK. The on-device base.apk SHA-256 matched the supplied file. Android Package Manager discovered the provider with the credential-service binding permission.
+- The installed app launched on the emulator. An instrumentation test selected the demo and independently triggered its PRF check inside the app sandbox. A separate Android Runtime harness loaded the APK's actual DEX and assets, called its Java-to-Go bridge with a test context and checked the demo PRF fingerprint. The bridge rejected create, import, recovery, backup and restore operations in demo mode.
+- Go tests passed for all three packages. The tests include the W3C WebAuthn PRF reference vector, credential selection, ES256 signature verification, import, origin checks, wrong-key and tamper handling, all 19 BIP-340 vectors, and fragmented WebSocket messages over local TLS. Go vet passed. The two cryptographic packages also passed race tests.
+- The [FileKey integration harness](tests/README.md) used upstream web and cryptographic code from commit 697e968230f87b921cf1d857184bd83ad5642806. The browser credential boundary was connected to Go via a JSON pipe. The token on the first side ran under ARM64 user-mode emulation. The second one ran on Android 14 x86-64 via adb shell.
+- An encrypted PKV traveled between them through a temporary local TLS WebSocket relay using NIP-01 and NIP-78. A new process recovered the same public identity and PRF with the recovery key. Both personal and shared 131,091-byte files decrypted byte for byte. The harness independently verified four assertions. Wrong-key and tampering tests passed. The bundled demo also decrypted to the expected text.
+- Synthetic CXF with HMAC seeds preserved decryption. Removing the seeds made FileKey reject the credential as expected.
+
+## Android UI limits
+
+The instrumented credential-provider build used a same-package test client. Android showed the passkey entry in its native credential picker, opened the app consent prompt and reported successful PIN verification. The test reached the app’s account choice. Android System UI then became unresponsive, and the test did not verify a returned assertion in that client. The final build skips a second account choice for the one public fixture. It still requires consent and phone verification. The final shortened UI path and the file save picker remain unverified end to end. Normal vault creation and import were verified in the cryptographic core, not through Android Keystore on a physical device.
+
+The Google Play system image included Chrome 113. I did not complete live filekey.app interaction in a modern Android browser. The integration test ran the site's open-source implementation with the browser credential boundary simulated. The FileKey tests, separate Android runtime tests and native picker test establish different parts of the path.
+
+## Security review
+
+A separate GPT-6.3 Astra agent reviewed the implementation. The resulting changes check durable vault writes, reject damaged or missing ciphertext, keep the public demo out of normal restores, bind the demo state to the consent prompt, suppress PRF-less FileKey entries, reject stale selectors and parse bounded CXF in Go. This review cannot certify safety. Variable-time Nostr signing, managed-memory copies of secrets, relay rollback and incomplete platform testing preclude real secrets.
+
+## Test boundaries
+
+The ARM64 checks used emulation. A physical phone, a live Google Password Manager export, and a public Nostr relay were not tested. The emulator's OS watchdog restarted the Android framework during initial startup with software CPU emulation. The watchdog timeout was extended on the disposable AOSP emulator only. The app does not change this setting.

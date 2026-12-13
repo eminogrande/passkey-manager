@@ -1,0 +1,51 @@
+# Passkey Manager 0.1
+
+This Android proof of concept is for disposable test accounts and files only. The APK contains a public FileKey test credential. Anyone with the APK can reproduce its encryption identity. Private test vaults use a separate, randomly generated passkey.
+
+[Download the Android test APK](https://github.com/eminogrande/passkey-manager/releases/download/v0.1.0/PasskeyManager.apk) · [Build instructions](#build-and-verification) · [Test results and known limits](VERIFICATION.md)
+
+The next Android test is to decrypt the bundled sample in current Chrome on a physical phone. FileKey's reference code passed the cross-device check. Live browser handoff and direct Google Password Manager transfer remain unverified.
+
+## Try the same passkey
+
+1. Install the signed APK on a 64-bit Android 14 or newer phone with a screen lock and Chrome Stable. Select **Try the FileKey demo**, then **Check demo passkey**. Confirm with your phone. The check compares the PRF fingerprint with the one used for the sample.
+2. Tap **Save encrypted sample** and save `demo.txt.filekey`. Tap **Enable in Android settings** and enable Passkey Manager as a credential provider. On some devices this is under Passwords, passkeys and accounts. Leave other providers installed.
+3. Tap **Open FileKey in Chrome**. If asked, unlock an existing passkey. Choose Passkey Manager, approve the public demo request and verify with your screen lock. Select the encrypted sample in FileKey and decrypt it. The expected text includes “The same passkey opened this file.”
+4. Tap **Exit demo** in Passkey Manager before creating your own test vault. The demo blocks creating credentials, importing, backup, and access outside the exact FileKey origin. A website could still use the demo PRF to encrypt other files, so only open the public sample in this mode.
+
+If the app check passes but the website fails, first check the selected credential provider and Chrome version. The app check tests the bundled PRF calculation. Live website integration also needs Android's credential picker and Chrome to transport WebAuthn PRF. Disable the test provider after testing.
+
+## Try a fresh vault and Nostr recovery
+
+- On device A, create a test vault, verify your screen lock, enable the provider and save a throwaway FileKey passkey using Chrome. Encrypt a disposable file. Confirm you can reopen it. Reopen the manager and unlock the vault.
+- Write down the **43-character recovery key** exactly, including case. Treat it as a master secret. Anyone with it can both decrypt the PKV and sign as the backup identity. The Nostr public key cannot restore a vault.
+- Tap **Back up to Nostr**. Enter the complete address of a WSS relay you choose that accepts NIP-78 kind 30078 without authentication. Publication is explicit. Anyone with access to the event can copy the ciphertext and see the public key, size and timestamp. The relay sees the network address. Retention and deletion are outside the app's control.
+- On a fresh installation on device B, choose **Restore from Nostr** and enter the relay and recovery key. The application checks the signature and authenticates the vault locally. Enable the provider on B and try opening the file in FileKey. Keep device A until you verify B.
+- Treat this as one writer and a manually published snapshot. Publish again after changes. Concurrent writes, old signed snapshots, same-second replacements, missing data and malicious relays can cause data loss. There is no automatic sync, history, anti-rollback, or account recovery. Some relays reject large events well below this prototype's 1 MiB encrypted vault limit.
+
+## Import
+
+**Import test CXF file** accepts a plaintext FIDO Credential Exchange Format JSON passkey, item, account or account collection. Only use disposable fixtures. The input file still contains sensitive private key material after import. Passkeys must be ES256 with base64url PKCS#8 private key material. Preserve both original 32-byte HMAC-SHA256 seeds in `fido2Extensions.hmacCredentials`. Without them the app shows **Sign-in only** and excludes the entry from FileKey. A missing PRF secret cannot generally be regenerated from the signing key. Confirm decryption of an existing test file before retiring any source.
+
+Direct Google Password Manager import requires the [Android transfer APIs](https://developer.android.com/identity/sign-in/credential-transfer) and additional Jetpack and Google Play services libraries. This build omits those dependencies. A Google passwords CSV cannot transfer a passkey. The tests use synthetic CXF, and Google PRF preservation is unverified.
+
+## Security boundaries
+
+- The Android app calls a packaged, single-operation Go executable through private pipes. Android validates the signer of the caller through framework-supplied signing information. The provider supports a pinned Google Chrome Stable signer, exact-host HTTPS origins, discoverable ES256 passkeys and verified-user PRF. The system may show a generic picker entry even if there are no matching accounts. Each operation requires phone verification.
+- Creating a vault generates a local software WebAuthn credential for a reserved internal RP. It stays outside the website vault. This root is local to the app and cannot be selected by websites. Android Keystore wraps its record with a user-authenticated AES key. Android can reuse hardware authorization for 90 seconds. The app separately asks for user verification. Removing the screen lock or losing app data can invalidate the device key.
+- A fixed root PRF result is the recovery secret. A restored installation wraps that secret under its own device key. Separate HKDF-SHA256 contexts derive the AES-256-GCM snapshot key with fresh salt and the Nostr secp256k1 identity. The Nostr backup contains only the sealed PKV. App-private data also includes a wrapped local unlock record. Signing credentials and their PRF seeds are portable software keys, exposed in process memory while in use. Managed runtimes cannot ensure all copies are erased.
+- The prototype implements BIP-340 with variable-time Go math/big because the standard library lacks secp256k1. It is vulnerable to timing side channels. Never use this signer for production, funds or a pre-existing identity. The independent code review and automated tests do not constitute a professional security audit.
+
+## Build and verification
+
+Use Linux, Go 1.25 or newer, Android SDK platform 35, Build Tools 35.0.0, a JDK (tested on 21), bash, zip and unzip. Set ANDROID_HOME to your SDK. No Go module dependencies, AndroidX, Gradle, or third-party runtime libraries are required. The platform, SDK, signing tools and compiler are trusted dependencies. The optional upstream FileKey integration tests have their own test-only dependencies.
+
+```sh
+GOPROXY=off GOTOOLCHAIN=local go test -count=1 ./...
+GOPROXY=off GOTOOLCHAIN=local go vet ./...
+OUT="$PWD/../build" ./build.sh
+```
+
+The script generates a disposable local signing key outside the source directory. Use only for testing. A rebuild with a new signing key cannot update the supplied APK. The ARM64 payload targets Android. The x86-64 emulator payload uses a pure-Go Linux PIE with the Android dynamic linker. Both are installed as extracted native binaries. The Android platform may restrict this mechanism on some devices.
+
+The optional `PROBE=1` build contains a same-package test client and relaxes caller trust for that synthetic client only. Build in a separate OUT directory, install only on a clean disposable emulator and never distribute it. See [test details](tests/README.md) and [verification record](VERIFICATION.md).

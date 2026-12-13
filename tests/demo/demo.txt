@@ -1,0 +1,3 @@
+Passkey Manager + FileKey
+The same passkey opened this file.
+Public demo only. Never use this key for private data.
