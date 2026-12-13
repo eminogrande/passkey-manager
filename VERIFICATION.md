@@ -1,5 +1,9 @@
 # Verification record
 
+## Android 0.1.3 and RestlessOS
+
+Android 0.1.3 retains Brave Stable and adds Vanadium. The browser trust test accepted all three known package and signer pairs from [the official list](https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json) and rejected all cross-pair combinations. The APK signature and 16 KiB alignment were verified. The phone test must establish whether the installed browser sends Android a request and a usable PRF extension. Stock AOSP is a different environment from RestlessOS.
+
 ## Android 0.1.2 and Brave
 
 - On Android 14 AOSP, Passkey Manager 0.1 was enabled and preferred. A separate test client issued a FileKey-shaped registration request. In demo mode, Android returned TYPE_NO_CREATE_OPTIONS without showing a picker. A provider timeout was also logged during this slow emulator run. Independently, the provider source offers no creation entry without a private vault.

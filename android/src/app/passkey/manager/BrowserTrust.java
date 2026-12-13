@@ -6,6 +6,7 @@ package app.passkey.manager;
  */
 final class BrowserTrust {
     static final String CHROME = "com.android.chrome";
+    static final String VANADIUM = "app.vanadium.browser";
     static final String BRAVE = "com.brave.browser";
 
     static boolean accepts(String packageName, String sha256) {
@@ -13,6 +14,8 @@ final class BrowserTrust {
             return "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83".equals(sha256);
         if (BRAVE.equals(packageName))
             return "9c2db70513515fdbfbbc585b3edf3d7123d4dc67c94ffd306361c1d79bbf18ac".equals(sha256);
+        if (VANADIUM.equals(packageName))
+            return "c6adb8b83c6d4c17d292afde56fd488a51d316ff8f2c11c5410223bff8a7dbb3".equals(sha256);
         return false;
     }
 }

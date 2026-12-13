@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
         stack.setPadding(px(24),px(28),px(24),px(32));scroll.addView(stack);
         ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_key);
         stack.addView(mark,px(51),px(51));
-        TextView tag=text("PASSKEY MANAGER     /     0.1.2",12,PINE,18);tag.setLetterSpacing(.11f);tag.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView tag=text("PASSKEY MANAGER     /     0.1.3",12,PINE,18);tag.setLetterSpacing(.11f);tag.setTypeface(Typeface.DEFAULT_BOLD);
         TextView h=text(title,32,INK,12);h.setTypeface(Typeface.DEFAULT_BOLD);h.setLetterSpacing(-.035f);
         text(body,16,SUB,8).setPadding(0,0,0,px(12));
         setContentView(scroll);
@@ -96,11 +96,16 @@ public final class MainActivity extends Activity {
     private void handoff(){
         button("Check browser handoff",false,()->{
             String status=Handoff.enabled(this);
-            sensitive=new AlertDialog.Builder(this).setTitle("Check passkey creation")
-                .setMessage(status+"\n\nChoose a browser, try Create in FileKey, then switch back to this app within two minutes. The app remembers only the last create step in memory, with no account or site data. A process restart clears the check.")
-                .setNegativeButton("Cancel",null)
-                .setNeutralButton("Brave",(d,i)->launch(BrowserTrust.BRAVE,true))
-                .setPositiveButton("Chrome",(d,i)->launch(BrowserTrust.CHROME,true)).create();
+            TextView instructions=new TextView(this);
+            instructions.setTextSize(16);
+            instructions.setTextColor(INK);
+            instructions.setBackgroundColor(Color.WHITE);
+            instructions.setPadding(px(22),px(18),px(22),px(14));
+            instructions.setText("Check passkey creation\n\n"+status+"\n\nChoose a browser, try Create in FileKey, then return here within two minutes. Only the last step is kept in memory, with no account or site data. A restart clears the check.");
+            String[] packages={BrowserTrust.BRAVE,BrowserTrust.VANADIUM,BrowserTrust.CHROME};
+            sensitive=new AlertDialog.Builder(this).setCustomTitle(instructions)
+                .setItems(new String[]{"Brave","Vanadium","Chrome"},(d,i)->launch(packages[i],true))
+                .setNegativeButton("Cancel",null).create();
             sensitive.show();
         });
     }
@@ -111,6 +116,7 @@ public final class MainActivity extends Activity {
     }
     private void openSite(){
         button("Open FileKey in Brave",false,()->launch(BrowserTrust.BRAVE,false));
+        button("Open FileKey in Vanadium",false,()->launch(BrowserTrust.VANADIUM,false));
         button("Open FileKey in Chrome",false,()->launch(BrowserTrust.CHROME,false));
     }
     private void launch(String browser,boolean check){
@@ -120,7 +126,7 @@ public final class MainActivity extends Activity {
             startActivity(site);
         }catch(Exception ex){
             if(check)Handoff.result();
-            notice("Browser unavailable","Install the stable version of the selected browser or try the other option.");
+            notice("Browser unavailable","Install the selected stable browser or choose another one. On RestlessOS, Vanadium is available in Apps.");
         }
     }
     private void list(JSONObject res){
@@ -152,7 +158,7 @@ public final class MainActivity extends Activity {
                 try(java.io.OutputStream out=getContentResolver().openOutputStream(output,"w")){
                     out.write(Bridge.read(getAssets().open("demo.txt.filekey"),8192));
                 }catch(Exception e){runOnUiThread(()->error(e));return;}
-                runOnUiThread(()->notice("Sample saved","Open FileKey in Brave or Chrome, select demo.txt.filekey and choose the public demo passkey."));
+                runOnUiThread(()->notice("Sample saved","Open FileKey in your browser, select demo.txt.filekey and choose the public demo passkey."));
             }).start();
         }
         if(req==7&&result==RESULT_OK&&data!=null&&data.getData()!=null){
@@ -187,7 +193,7 @@ public final class MainActivity extends Activity {
     }
     private static JSONObject op(String name)throws Exception{return new JSONObject().put("op",name);}
     private interface Job{JSONObject run()throws Exception;}
-    private void verified(Job job){verified(job,r->{home();notice("Demo verified","The FileKey PRF matches the one used to encrypt the sample. Enable the provider, then open FileKey in Brave or Chrome.");});}
+    private void verified(Job job){verified(job,r->{home();notice("Demo verified","The FileKey PRF matches the one used to encrypt the sample. Enable the provider, then open FileKey in your browser.");});}
     private void verified(Job job,Consumer<JSONObject> done){
         Unlock.verify(this,()->{
             int session=++generation;

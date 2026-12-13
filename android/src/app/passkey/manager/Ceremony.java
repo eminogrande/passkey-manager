@@ -80,7 +80,7 @@ public final class Ceremony extends Activity {
             secureShow(dialog);
         } catch (Exception e) {
             if (create) Handoff.mark(Handoff.Stage.REJECTED);
-            fail("Use Brave Stable or Chrome Stable on an HTTPS site with a matching passkey domain.");
+            fail("Use Vanadium, Brave Stable or Chrome Stable on an HTTPS site with a matching passkey domain.");
         }
     }
 
