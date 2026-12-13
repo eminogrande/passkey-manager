@@ -1,0 +1,62 @@
+name: iOS
+on:
+  push:
+    branches: [main, ios-testflight]
+    paths: ['ios/**', 'android/assets/**', 'core/**', 'nostr/**', 'cmd/ios/**', 'internal/engine/**', 'go.mod', '.github/workflows/ios.yml']
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: 'Sign and upload an internal TestFlight build after the simulator test'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  GOTOOLCHAIN: local
+  GOPROXY: 'off'
+  GOWORK: 'off'
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact public commit without credentials
+        run: |
+          git init -q
+          git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Test the shared engine
+        run: |
+          go version
+          go test ./...
+      - name: Build the app and extension and check FileKey PRF on the simulator
+        run: ./ios/ci/simulator.sh
+  upload:
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight && github.ref == 'refs/heads/main'
+    needs: simulator
+    runs-on: macos-26
+    environment: testflight
+    timeout-minutes: 35
+    steps:
+      - name: Check out the tested public commit without credentials
+        run: |
+          git init -q
+          git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Sign and send to App Store Connect
+        env:
+          PM_TEAM: ${{ vars.PM_TEAM }}
+          PM_BUNDLE: ${{ vars.PM_BUNDLE }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER: ${{ vars.ASC_ISSUER }}
+          ASC_P8: ${{ secrets.ASC_P8 }}
+          PM_P12: ${{ secrets.PM_P12 }}
+          PM_PASSWORD: ${{ secrets.PM_PASSWORD }}
+          PM_APP_PROFILE: ${{ secrets.PM_APP_PROFILE }}
+          PM_PROVIDER_PROFILE: ${{ secrets.PM_PROVIDER_PROFILE }}
+        run: ./ios/ci/upload.sh
