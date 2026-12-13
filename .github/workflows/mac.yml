@@ -2,7 +2,7 @@ name: Mac
 on:
   push:
     branches: [main, mac-preview]
-    paths: ['mac/**', '.github/workflows/mac.yml', 'ios/Shared/Engine.swift', 'ios/App/UnlockKeys.swift', 'ios/Shared/Bridge.h', 'cmd/ios/**', 'core/**', 'internal/engine/**', 'nostr/**', 'go.mod']
+    paths: ['mac/**', '.github/workflows/mac.yml', 'ios/Provider/CredentialProviderViewController.swift', 'ios/Shared/Engine.swift', 'ios/App/UnlockKeys.swift', 'ios/Shared/Bridge.h', 'cmd/ios/**', 'core/**', 'internal/engine/**', 'nostr/**', 'go.mod']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           ./ios/ci/go.sh
-      - name: Check the macOS 26 credential exchange build without Apple credentials
+      - name: Check the macOS 26 AutoFill and credential exchange build without Apple credentials
         run: ./mac/sign/install.sh --check
       - name: Build and test Mac app and disk image
         run: |

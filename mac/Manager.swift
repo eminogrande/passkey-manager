@@ -35,6 +35,9 @@ struct Account: Identifiable, Decodable {
     let rp: String
     let name: String
     let prf: Bool
+    #if SIGNED_EXCHANGE
+    let userHandle: String
+    #endif
 }
 
 enum Operation {
@@ -76,7 +79,7 @@ enum Operation {
     }
 
     // Only account metadata goes to the window. Never export raw credentials.
-    func perform(transfer: Data? = nil) throws -> ([Account], String, String) {
+    func perform(context: LAContext, transfer: Data? = nil) throws -> ([Account], String, String) {
         let root: String
         var previous: String?
         var blob: String
@@ -91,7 +94,7 @@ enum Operation {
             else { blob = try response(["op": "restore", "root": root, "relays": Self.relays]) }
             note = "Restored. Check your accounts and public key."
         } else {
-            let current = try Store.load()
+            let current = try Store.load(context: context)
             root = try Self.validated(current.root)
             previous = current.blob
             blob = current.blob
@@ -118,7 +121,7 @@ enum Operation {
               let pub = try Engine.call(["op": "identity", "root": root, "blob": blob])["pubkey"] as? String,
               pub.count == 64 else { throw Engine.Failure.invalid }
         let accounts = try JSONDecoder().decode([Account].self, from: JSONSerialization.data(withJSONObject: entries))
-        if previous != blob { try Store.save(root: root, blob: blob, previous: previous) }
+        if previous != blob { try Store.save(root: root, blob: blob, previous: previous, context: context) }
         if case .export(let url) = self {
             let data = try Self.decode(blob)
             try data.write(to: url, options: .withoutOverwriting)
@@ -148,7 +151,11 @@ private struct VaultWindow: View {
                 Text("🔐").font(.system(size: 34))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Passkey Manager").font(.title2.bold())
+                    #if SIGNED_EXCHANGE
+                    Text("MAC AUTOFILL   /   TEST DATA ONLY").font(.caption.bold()).foregroundStyle(.secondary)
+                    #else
                     Text("MAC PREVIEW   /   TEST DATA ONLY").font(.caption.bold()).foregroundStyle(.secondary)
+                    #endif
                 }
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
@@ -313,10 +320,27 @@ private struct VaultWindow: View {
                 #else
                 payload = nil
                 #endif
-                let result = try await Task.detached(priority: .userInitiated) { try op.perform(transfer: payload) }.value
+                let result = try await Task.detached(priority: .userInitiated) { try op.perform(context: context, transfer: payload) }.value
                 guard id == token else { return }
                 (accounts, pub, notice) = result
                 error = false
+                #if SIGNED_EXCHANGE
+                // Index only metadata, after explicit unlock and system AutoFill opt-in.
+                let store = ASCredentialIdentityStore.shared
+                let state = await store.state()
+                guard id == token else { return }
+                if state.isEnabled {
+                    let identities = try accounts.map {
+                        try ASPasskeyCredentialIdentity(relyingPartyIdentifier: $0.rp, userName: $0.name,
+                            credentialID: Operation.decode($0.id), userHandle: Operation.decode($0.userHandle),
+                            recordIdentifier: $0.id)
+                    }
+                    do { try await store.replaceCredentialIdentities(identities) }
+                    catch { if id == token { fail("Vault saved. Unlock again to refresh AutoFill suggestions.") } }
+                } else {
+                    notice += " Enable Passkey Manager in General → AutoFill & Passwords, then unlock again."
+                }
+                #endif
             } catch {
                 guard id == token else { return }
                 switch op {

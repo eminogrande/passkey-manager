@@ -1,4 +1,5 @@
 import Darwin
+import LocalAuthentication
 import Foundation
 import Security
 
@@ -29,17 +30,38 @@ enum Store {
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
-    // Local macOS login keychain. The default ACL belongs to the creating
-    // application. A new ad-hoc signature may prompt the owner for access.
-    private static func item(_ slot: UUID) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "app.eminogrande.passkeymanager.mac.root.v1",
-         kSecAttrAccount as String: slot.uuidString,
-         kSecUseDataProtectionKeychain as String: false]
+    #if SIGNED_EXCHANGE
+    // Use the actual signed team, never a group supplied by a caller or by a file.
+    private static func group() throws -> String {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let team = SecTaskCopyValueForEntitlement(task, "com.apple.developer.team-identifier" as CFString, nil) as? String,
+              team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil
+        else { throw Failure.unavailable }
+        return team + ".app.eminogrande.passkeymanager.mac.vault"
+    }
+    #endif
+
+    private static func item(_ slot: UUID, _ context: LAContext) throws -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "app.eminogrande.passkeymanager.mac.root.v1",
+            kSecAttrAccount as String: slot.uuidString
+        ]
+        #if SIGNED_EXCHANGE
+        context.interactionNotAllowed = true
+        query[kSecUseDataProtectionKeychain as String] = true
+        query[kSecAttrAccessGroup as String] = try group()
+        query[kSecAttrSynchronizable as String] = false
+        query[kSecUseAuthenticationContext as String] = context
+        #else
+        // Keep the ad-hoc DMG on its existing private login keychain and path.
+        query[kSecUseDataProtectionKeychain as String] = false
+        #endif
+        return query
     }
 
-    private static func key(_ slot: UUID) throws -> Data {
-        var query = item(slot)
+    private static func key(_ slot: UUID, _ context: LAContext) throws -> Data {
+        var query = try item(slot, context)
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
@@ -65,8 +87,15 @@ enum Store {
 
     private static func locked<T>(_ body: (URL, State?) throws -> T) throws -> T {
         let fm = FileManager.default
+        #if SIGNED_EXCHANGE
+        guard let base = fm.containerURL(forSecurityApplicationGroupIdentifier: try group()) else {
+            throw Failure.unavailable
+        }
+        let dir = base.appendingPathComponent("PasskeyManager", isDirectory: true)
+        #else
         let dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                              appropriateFor: nil, create: true).appendingPathComponent("PasskeyManager")
+        #endif
         try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var s = stat()
         guard lstat(dir.path, &s) == 0, s.st_uid == getuid(), s.st_mode & 0o077 == 0,
@@ -86,14 +115,14 @@ enum Store {
         (try? locked { _, state in state != nil }) ?? true
     }
 
-    static func load() throws -> (root: String, blob: String) {
+    static func load(context: LAContext) throws -> (root: String, blob: String) {
         try locked { _, state in
             guard let state else { throw Failure.unavailable }
-            return (try encode(key(state.slot)), state.blob)
+            return (try encode(key(state.slot, context)), state.blob)
         }
     }
 
-    static func save(root: String, blob: String, previous: String?) throws {
+    static func save(root: String, blob: String, previous: String?, context: LAContext) throws {
         guard root.utf8.count == 43, let bytes = decode(root), bytes.count == 32 else { throw Failure.invalid }
         try check(blob)
         try locked { url, old in
@@ -102,11 +131,16 @@ enum Store {
             // First install adds a new slot before publishing the pointer. An
             // interruption can orphan a key, but never overwrites an existing one.
             if old == nil {
-                var query = item(state.slot)
+                var query = try item(state.slot, context)
+                #if SIGNED_EXCHANGE
+                guard let acl = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                                                               .userPresence, nil) else { throw Failure.unavailable }
+                query[kSecAttrAccessControl as String] = acl
+                #endif
                 query[kSecValueData as String] = bytes
                 guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw Failure.unavailable }
             }
-            guard try key(state.slot) == bytes else { throw Failure.changed }
+            guard try key(state.slot, context) == bytes else { throw Failure.changed }
             let tmp = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString).path
             let fd = Darwin.open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode_t(0o600))
             guard fd >= 0 else { throw Failure.unavailable }

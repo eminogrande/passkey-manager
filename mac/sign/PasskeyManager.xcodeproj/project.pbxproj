@@ -18,6 +18,10 @@
 		B0000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "../../build/mac-sign/AppIcon.icns"; sourceTree = SOURCE_ROOT; };
 		B0000000000000000000000D = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = PasskeyProvider.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B0000000000000000000000E = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PasskeyManager.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0000000000000000000000F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../../ios/Provider/CredentialProviderViewController.swift"; sourceTree = SOURCE_ROOT; };
+		C0000000000000000000000F = {isa = PBXBuildFile; fileRef = B0000000000000000000000F; };
+		C00000000000000000000010 = {isa = PBXBuildFile; fileRef = B00000000000000000000002; };
+		C00000000000000000000011 = {isa = PBXBuildFile; fileRef = B00000000000000000000006; };
 		C00000000000000000000001 = {isa = PBXBuildFile; fileRef = B00000000000000000000001; };
 		C00000000000000000000002 = {isa = PBXBuildFile; fileRef = B00000000000000000000002; };
 		C00000000000000000000003 = {isa = PBXBuildFile; fileRef = B00000000000000000000003; };
@@ -54,7 +58,7 @@
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		D00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C00000000000000000000008, ); runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C00000000000000000000008, C0000000000000000000000F, C00000000000000000000010, C00000000000000000000011, ); runOnlyForDeploymentPostprocessing = 0; };
 		D00000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		D00000000000000000000007 = {isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = A00000000000000000000003; remoteInfo = PasskeyProvider; };
 		D00000000000000000000008 = {isa = PBXTargetDependency; target = A00000000000000000000003; targetProxy = D00000000000000000000007; };
@@ -64,6 +68,9 @@
 			name = Debug;
 			buildSettings = {
 				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = "../../ios/Shared/Bridge.h";
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../../build/mac-sign", );
+				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-lresolv", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				SWIFT_VERSION = 5.0;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG SIGNED_EXCHANGE";
@@ -85,9 +92,7 @@
 				INFOPLIST_FILE = "../../build/mac-sign/Info.plist";
 				CODE_SIGN_ENTITLEMENTS = App.entitlements;
 				ENABLE_APP_SANDBOX = NO;
-				SWIFT_OBJC_BRIDGING_HEADER = "../../ios/Shared/Bridge.h";
-				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../../build/mac-sign", );
-				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-lresolv", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
+
 			};
 		};
 		E00000000000000000000003 = {
@@ -131,7 +136,7 @@
 		A00000000000000000000004 = {isa = PBXGroup; children = (B0000000000000000000000D, B0000000000000000000000E, ); name = Products; sourceTree = "<group>"; };
 		A00000000000000000000005 = {
 			isa = PBXGroup;
-			children = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000004, B00000000000000000000005, B00000000000000000000006, B00000000000000000000007, B00000000000000000000008, B00000000000000000000009, B0000000000000000000000A, B0000000000000000000000B, B0000000000000000000000C, A00000000000000000000004, );
+			children = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000004, B00000000000000000000005, B00000000000000000000006, B00000000000000000000007, B00000000000000000000008, B00000000000000000000009, B0000000000000000000000A, B0000000000000000000000B, B0000000000000000000000C, B0000000000000000000000F, A00000000000000000000004, );
 			sourceTree = "<group>";
 		};
 		A00000000000000000000001 = {

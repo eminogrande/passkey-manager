@@ -73,7 +73,8 @@ app="$derived/Build/Products/Debug/PasskeyManager.app"
 provider="$app/Contents/PlugIns/PasskeyProvider.appex"
 test -x "$app/Contents/MacOS/PasskeyManager"
 test -x "$provider/Contents/MacOS/PasskeyProvider"
-[[ $(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$provider/Contents/Info.plist") == PasskeyProvider.Provider ]]
+[[ $(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$provider/Contents/Info.plist") == PasskeyProvider.CredentialProviderViewController ]]
+[[ $(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasskeys' "$provider/Contents/Info.plist") == true ]]
 if [[ "$1" == --check ]]; then
   "$app/Contents/MacOS/PasskeyManager" --self-test
   echo 'PASS unsigned macOS development app and embedded extension build.'
@@ -84,6 +85,9 @@ for target in "$provider" "$app"; do
   codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$1\"" "$target"
   codesign -d --entitlements - --xml "$target" > "$out/signed.plist"
   [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.authentication-services.autofill-credential-provider' "$out/signed.plist") == true ]] || fail "Missing AutoFill entitlement in $target"
+  for name in com.apple.security.application-groups keychain-access-groups; do
+    [[ $(/usr/libexec/PlistBuddy -c "Print :${name}:0" "$out/signed.plist") == "$1.app.eminogrande.passkeymanager.mac.vault" ]] || fail "Incorrect $name in $target"
+  done
   test -s "$target/Contents/embedded.provisionprofile"
 done
 "$app/Contents/MacOS/PasskeyManager" --self-test

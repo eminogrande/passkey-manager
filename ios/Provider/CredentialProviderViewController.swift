@@ -1,7 +1,11 @@
 import AuthenticationServices
 import CryptoKit
 import LocalAuthentication
+#if os(macOS)
+import AppKit
+#else
 import UIKit
+#endif
 
 private typealias Object = [String: Any]
 private typealias Input = ASAuthorizationPublicKeyCredentialPRFAssertionInput.InputValues
@@ -52,11 +56,21 @@ private func labelText(_ value: String) -> String {
 }
 
 final class CredentialProviderViewController: ASCredentialProviderViewController {
+    #if os(macOS)
+    let stack = NSStackView()
+    override func loadView() { setupMacView() }
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        cancel(.userCanceled)
+    }
+    #else
     private let stack = UIStackView()
+    #endif
     private var context: LAContext?
     private var finished = false
     private var verifiedAt: TimeInterval = 0
 
+    #if os(iOS)
     override func viewDidLoad() {
         super.viewDidLoad()
         NotificationCenter.default.addObserver(self, selector: #selector(hostBackgrounded),
@@ -95,13 +109,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         stack.addArrangedSubview(label)
     }
 
-    private func page(_ title: String) {
-        loadViewIfNeeded()
-        for subview in stack.arrangedSubviews { subview.removeFromSuperview() }
-        text("🔐", .largeTitle)
-        text(title, .title1)
-    }
-
     private func button(_ title: String, primary: Bool = true, tap: @escaping () -> Void) {
         var cfg: UIButton.Configuration = primary ? .filled() : .plain()
         cfg.title = title
@@ -112,11 +119,20 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         stack.addArrangedSubview(control)
     }
 
+    #endif
+
+    private func page(_ title: String) {
+        _ = view
+        for subview in stack.arrangedSubviews { subview.removeFromSuperview() }
+        text("🔐", .largeTitle)
+        text(title, .title1)
+    }
+
     private func cancelButton() {
         button("Cancel", primary: false) { [weak self] in self?.cancel(.userCanceled) }
     }
 
-    @objc private func hostBackgrounded() {
+    @objc func hostBackgrounded() {
         cancel(.userCanceled)
     }
 
@@ -141,7 +157,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         button("Close") { [weak self] in self?.cancel(code) }
     }
 
-    // No silent access, including when iOS already knows the selected credential.
+    // No silent access, including when the system already knows the selected credential.
     override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
         extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain,
             code: ASExtensionError.Code.userInteractionRequired.rawValue))
@@ -292,7 +308,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         page(account == nil ? "Use a passkey?" : "Save a passkey?")
         text(rp, .title2)
         text("Test data only. Never use this build to protect funds.", .headline, .systemRed)
-        if let account = account { text(labelText(account), .headline) }
+        if let account = account {
+            text(labelText(account), .headline)
+            #if os(macOS)
+            text("New passkeys stay on this Mac. Export an encrypted backup after saving.", .body)
+            #endif
+        }
         else { text("If only one passkey matches, verification will use it automatically.", .body) }
         if prf { text("This request includes passkey encryption support (PRF).", .body) }
         button(account == nil ? "Verify and use" : "Verify and save") { [weak self] in
