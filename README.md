@@ -2,7 +2,7 @@
 
 This Android proof of concept is for disposable test accounts and files only. The APK contains a public FileKey test credential. Anyone with the APK can reproduce its encryption identity. Private test vaults use a separate, randomly generated passkey.
 
-[Download the Android test APK](https://github.com/eminogrande/passkey-manager/releases/download/v0.1.0/PasskeyManager.apk) · [Build instructions](#build-and-verification) · [Test results and known limits](VERIFICATION.md)
+[Download the Android test APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.0/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.0/SHA256SUMS) · [Build instructions](#build-and-verification) · [Test results and known limits](VERIFICATION.md)
 
 The next Android test is to decrypt the bundled sample in current Chrome on a physical phone. FileKey's reference code passed the cross-device check. Live browser handoff and direct Google Password Manager transfer remain unverified.
 
