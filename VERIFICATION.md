@@ -4,6 +4,12 @@
 
 Android 0.1.3 retains Brave Stable and adds Vanadium. The browser trust test accepted all three known package and signer pairs from [the official list](https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json) and rejected all cross-pair combinations. The APK signature and 16 KiB alignment were verified. The phone test must establish whether the installed browser sends Android a request and a usable PRF extension. Stock AOSP is a different environment from RestlessOS.
 
+### Google-free Android browser check
+
+- The signed 0.1.3 APK was installed over the previous build on AOSP 14 x86_64. Its installed hash matched the public download. The vault and preferred provider survived. The browser check presented Brave, Vanadium and Chrome. The Android 14 provider-status API gave a generic fallback message even though system settings confirmed the provider was enabled.
+- The [official Brave Stable 1.101.63](https://github.com/brave/brave-browser/releases/tag/v1.101.63) x64 package matched both the release SHA-256 and pinned signing certificate. On that same emulator without Google Play services, the [localhost test](tests/README.md#isolate-android-browser-routing) reported a secure context, PublicKeyCredential support and PRF capability. Brave rejected registration with NotSupportedError immediately both with and without PRF. Neither attempt opened the picker or produced a create call in Credential Manager logs.
+- The [Chromium revision used by that release](https://chromium.googlesource.com/chromium/src/+/159.0.8154.59/components/webauthn/android/java/src/org/chromium/components/webauthn/AuthenticatorImpl.java#374) checks for a credential backend before registration. Missing Play services is consistent with the result. The emulator could not access live FileKey, and these results do not establish the behavior of a particular RestlessOS build or Vanadium installation.
+
 ## Android 0.1.2 and Brave
 
 - On Android 14 AOSP, Passkey Manager 0.1 was enabled and preferred. A separate test client issued a FileKey-shaped registration request. In demo mode, Android returned TYPE_NO_CREATE_OPTIONS without showing a picker. A provider timeout was also logged during this slow emulator run. Independently, the provider source offers no creation entry without a private vault.

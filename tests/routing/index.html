@@ -1,0 +1,42 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Passkey routing check</title>
+<style>
+body { margin: 1.5rem auto; max-width: 30rem; padding: 0 1rem; font: 18px/1.4 system-ui; color: #11342c }
+button { font: inherit; padding: 1rem; width: 100%; margin-top: 1rem; background: #075747; color: white; border: 0; border-radius: .75rem }
+pre { white-space: pre-wrap }
+</style>
+<h2>Local WebAuthn check</h2>
+<p>Use a disposable emulator. Cancel when the system picker appears. No login or file is needed.</p>
+<button onclick="ask(true)">Create with PRF</button>
+<button onclick="ask(false)">Create without PRF</button>
+<pre id="report"></pre>
+<script>
+const report = msg => { document.querySelector('#report').textContent += msg + '\n' }
+const rand = n => crypto.getRandomValues(new Uint8Array(n))
+report('Secure context ' + isSecureContext)
+report('PublicKeyCredential ' + !!window.PublicKeyCredential)
+if (window.PublicKeyCredential?.getClientCapabilities) {
+  PublicKeyCredential.getClientCapabilities().then(c => report('PRF advertised ' + c['extension:prf']))
+}
+async function ask(prf) {
+  if (location.hostname !== 'localhost' || !isSecureContext) return report('Use localhost.')
+  const options = {
+    rp: { id: 'localhost', name: 'Local routing test' },
+    user: { id: rand(16), name: 'Integration test', displayName: 'Integration test' },
+    challenge: rand(32),
+    pubKeyCredParams: [{type: 'public-key', alg: -7}, {type: 'public-key', alg: -257}],
+    authenticatorSelection: {residentKey: 'required', userVerification: 'required'},
+    timeout: 60000
+  }
+  if (prf) options.extensions = {prf: {}}
+  report('Create with PRF ' + prf)
+  try {
+    await navigator.credentials.create({publicKey: options})
+    report('A credential was saved by a provider.')
+  } catch (error) {
+    report(error.name)
+  }
+}
+</script>

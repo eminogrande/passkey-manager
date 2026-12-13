@@ -61,3 +61,14 @@ export PM_SECOND_TOOL="$scratch/pm-swift"
 ```
 
 The loopback test now hands the recovery key to the Swift adapter. The Android 0.1.1 verification used the extracted arm64 APK engine under QEMU as the first tool, using the test environment’s arm64 loader. The adapter runs on Linux and bypasses Apple UI, Keychain and the browser. The iOS simulator workflow independently checks recovery of a signed public Android backup fixture.
+
+### Isolate Android browser routing
+
+Use a disposable Android test profile with a screen lock, an initialized test vault and Passkey Manager selected as the preferred provider. This probe asks for a localhost registration using the same algorithm list, resident key, user verification and timeout as FileKey. **Cancel at the picker.** The provider requires HTTPS for final approval. This probe cannot register for FileKey or verify encryption.
+
+```sh
+adb reverse tcp:18914 tcp:18914
+python3 -m http.server 18914 --bind 127.0.0.1 --directory tests/routing
+```
+
+Open `http://localhost:18914/` on the emulator. Compare the two buttons, noting if the picker appeared and the exception name. A PRF capability flag alone does not prove a working passkey backend. Shut down the server with Ctrl+C, then run `adb reverse --remove tcp:18914`.
