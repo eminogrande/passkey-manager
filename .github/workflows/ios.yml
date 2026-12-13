@@ -35,9 +35,7 @@ jobs:
           ./ios/ci/build.sh iphoneos go
           ./ios/ci/build.sh iphoneos app
   simulator:
-    runs-on: macos-15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - name: Check out the exact public commit without credentials
