@@ -46,3 +46,18 @@ cat relay.log
 The test runner can switch executables for the second device by setting PM_SECOND_TOOL to a program that accepts JSON on stdin and returns a single JSON response on stdout. For emulator testing, extract lib/x86_64/libpm.so from the signed APK and push it and the public stub.pem to a fresh Android test emulator. Use `adb reverse tcp:PORT tcp:PORT` with the local relay port. Pass a wrapper as PM_SECOND_TOOL that runs the pushed executable using `adb shell -T` with PM_RELAY_IP=127.0.0.1 and SSL_CERT_FILE set to the emulator path of the public stub.pem. Remove the test port mapping afterwards. No device-wide certificates or trust changes are needed.
 
 The separate internal `PROBE=1` APK can exercise a real framework request using synthetic FileKey options. Set a screen lock and enable the provider on a fresh emulator. Use `adb shell am start -n app.passkey.manager/.Probe --es mode get` in public demo mode, or use mode `create` after creating an empty vault. This client deliberately impersonates a test RP within its own app. It is excluded from the phone build.
+
+### Exercise the iOS Swift bridge on the receiving side
+
+On Linux with Swift 6.2, compile the same Swift JSON bridge and Go archive used in the iOS targets. From the prepared scratch directory above, run the following before starting the loopback relay.
+
+```sh
+(cd "$project" && GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=1 go build \
+    -buildmode=c-archive -buildvcs=false -trimpath -o "$scratch/libpm.a" ./cmd/ios)
+swiftc -swift-version 5 -import-objc-header "$project/ios/Shared/Bridge.h" \
+    "$project/ios/Shared/Engine.swift" "$project/tests/swift/main.swift" \
+    "$scratch/libpm.a" -o "$scratch/pm-swift"
+export PM_SECOND_TOOL="$scratch/pm-swift"
+```
+
+The loopback test now hands the recovery key to the Swift adapter. The Android 0.1.1 verification used the extracted arm64 APK engine under QEMU as the first tool, using the test environment’s arm64 loader. The adapter runs on Linux and bypasses Apple UI, Keychain and the browser. The iOS simulator workflow independently checks recovery of a signed public Android backup fixture.

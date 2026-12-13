@@ -1,5 +1,14 @@
 # Verification record
 
+## Android 0.1.1 and iOS test builds
+
+- The Android 0.1.1 APK has the same application ID and certificate as 0.1, a higher version code and verified signature and alignment. Its opt-in Chrome check reports the latest passkey creation stage in memory. It cannot force Chrome or Play Services to dispatch requests.
+- The FileKey reference run with the Android 0.1.1 arm64 engine under QEMU and the iOS Swift bridge compiled for Linux passed both 131,091-byte decryption comparisons through a loopback TLS Nostr relay. See [reproduction notes](tests/README.md#exercise-the-ios-swift-bridge-on-the-receiving-side).
+- The hosted [iOS simulator run](https://github.com/eminogrande/passkey-manager/actions/runs/49140912159/job/151165367377) installed the debug app and extension. Its smoke check restored a signed Android 0.1.0 demo PKV through a local TLS relay, verified the recovered bytes and sample digest, and reproduced the FileKey PRF fingerprint. The [unsigned device release build](https://github.com/eminogrande/passkey-manager/actions/runs/49141629079/job/151167675927) compiled both targets.
+- The Linux App Store Connect helper passed mocked certificate, profile and retry tests. The live Apple account, signing, upload, system credential prompts, protected storage, Safari registration and real two-phone exchange still need verification. [Setup and real-device checklist](ios/README.md).
+
+## Original Android 0.1.0 verification
+
 Scope is a disposable Android 14+ prototype. The release APK is signed with a development certificate. The source bundle excludes the private signing key and the internal test APK.
 
 ## Passed
