@@ -9,6 +9,22 @@ final class BrowserTrust {
     static final String VANADIUM = "app.vanadium.browser";
     static final String BRAVE = "com.brave.browser";
 
+    // An explicit parent RP exception is safer than trusting arbitrary
+    // subdomains or trying to approximate the public suffix list.
+    static boolean permitsRP(String origin, String rp) {
+        try {
+            java.net.URI uri = new java.net.URI(origin);
+            if (!"https".equals(uri.getScheme()) || uri.getHost() == null ||
+                    uri.getRawUserInfo() != null || !origin.equals("https://" + uri.getRawAuthority()) ||
+                    uri.getRawAuthority().endsWith(":") || uri.getPort() > 65535 || uri.getPort() == 0)
+                return false;
+            return uri.getHost().equals(rp) ||
+                    ("https://app.nuri.com".equals(origin) && "nuri.com".equals(rp));
+        } catch (java.net.URISyntaxException invalid) {
+            return false;
+        }
+    }
+
     static boolean accepts(String packageName, String sha256) {
         if (CHROME.equals(packageName))
             return "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83".equals(sha256);

@@ -72,3 +72,15 @@ python3 -m http.server 18914 --bind 127.0.0.1 --directory tests/routing
 ```
 
 Open `http://localhost:18914/` on the emulator. Compare the two buttons, noting if the picker appeared and the exception name. A PRF capability flag alone does not prove a working passkey backend. Shut down the server with Ctrl+C, then run `adb reverse --remove tcp:18914`.
+
+### Nuri and FileKey in one test vault
+
+Use Go 1.25+ and Node 24. This offline check has no npm dependencies and never contacts either site. The input fixtures reflect the Nuri wallet's browser API calls, including the app.nuri.com origin, nuri.com RP ID, PRF on registration, assertions with and without an allow-list, and ordinary signatures. It also tests mixed-vault recovery and rejects lookalike origins and cross-site credential selection.
+
+```sh
+scratch="$(mktemp -d)"
+GOPROXY=off GOTOOLCHAIN=local go build -o "$scratch/pmtool" ./cmd/pm
+node tests/nuri.mjs "$scratch/pmtool"
+```
+
+Set PM_SECOND_TOOL to another build implementing the same JSON pipe protocol to exercise recovery across implementations. The test generates all credentials locally, never uses a real wallet, and does not test browser or account UI.

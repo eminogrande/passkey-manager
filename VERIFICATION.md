@@ -1,5 +1,13 @@
 # Verification record
 
+## Android 0.1.4 and the two web clients
+
+- The APK has the same signing certificate as 0.1.3 and a higher version code. Signature, alignment, pinned browser/signer combinations, origin checks, Go race tests, vet and C bridge checks passed.
+- Nuri's web wallet runs at `https://app.nuri.com` and requests `nuri.com`. The old engine rejected that pairing. The new Android and Go checks allow it while rejecting sibling hosts, nested subdomains, nondefault ports, lookalikes and wrong origins. The authenticator hashes the requested RP ID while signatures use the client data hash supplied by the browser.
+- In a local test, the passkey helper from the [published Nuri web client](https://app.nuri.com/) (bundle index-7ecdaf89b39a70e61e27350bfa669051.js, module 1036) used a simulated browser credential interface backed by the APK's arm64 engine under QEMU. Registration with a PRF result and registration followed by a fallback PRF assertion both passed. Seven signatures were independently verified. No account was opened, wallet connected, or transaction submitted.
+- [Offline request tests](tests/nuri.mjs) exercised separate Nuri and FileKey credentials in the same encrypted vault. Recovery, PRF values, signature checks and site isolation passed in both directions between the Android arm64 engine and the iOS Swift bridge compiled for Linux. FileKey's upstream code also decrypted both 131,091-byte test files through that bridge after transfer through a local TLS Nostr relay.
+- Live browser PRF forwarding, a real RestlessOS phone, Safari and Nuri's server acceptance are outside these checks. This prototype is unsuitable for protecting funds.
+
 ## Android 0.1.3 and RestlessOS
 
 Android 0.1.3 retains Brave Stable and adds Vanadium. The browser trust test accepted all three known package and signer pairs from [the official list](https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json) and rejected all cross-pair combinations. The APK signature and 16 KiB alignment were verified. The phone test must establish whether the installed browser sends Android a request and a usable PRF extension. Stock AOSP is a different environment from RestlessOS.

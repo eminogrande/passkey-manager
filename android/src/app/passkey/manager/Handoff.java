@@ -5,35 +5,45 @@ import android.content.Context;
 import android.credentials.CredentialManager;
 import android.os.SystemClock;
 
-/** An opt-in two-minute check. Only a stage is retained, only in this process. */
+/** Two-minute opt-in check. No site, identifier, credential or request is retained. */
 final class Handoff {
     enum Stage {
-        WAITING("No create request reached this provider yet. If you tried in Brave without Play services, try Vanadium on Android 15 or newer. Check your preferred service in Android settings."),
-        OFFERED("Android asked for a provider. We offered a save entry. Android has not opened it yet."),
-        OPENED("Android opened our save entry. Waiting for approval."),
-        REJECTED("Android opened our entry, but the caller or website request could not be verified. Use Vanadium, Brave Stable or Chrome Stable."),
-        NO_PRF("The FileKey request reached us without PRF. That passkey could not decrypt files."),
-        VERIFIED("Phone verification passed. Waiting for the vault."),
-        FAILED("The request reached the vault but saving failed. Open Passkey Manager and unlock the vault."),
-        SAVED("The vault saved the passkey and returned it to Android. Check FileKey to confirm the browser received it.");
+        OFFERED("Android asked this provider for an entry. It has not opened the entry yet."),
+        OPENED("Android opened our entry. Waiting for approval."),
+        REJECTED("The browser or website request could not be verified."),
+        NO_PRF("The browser did not send the required PRF request."),
+        NO_MATCH("No matching passkey had the requested capabilities."),
+        VERIFIED("Phone verification passed. Waiting for vault access or account selection."),
+        FAILED("The request reached the vault but could not finish."),
+        RETURNED("The provider returned a response to Android. Check the site to confirm success.");
 
         final String message;
         Stage(String value) { message = value; }
     }
     private static long until;
-    private static Stage stage;
+    private static Stage registration, assertion;
 
     static synchronized void start() {
-        stage = Stage.WAITING;
+        registration = assertion = null;
         until = SystemClock.elapsedRealtime() + 120_000;
     }
-    static synchronized void mark(Stage value) {
-        if (SystemClock.elapsedRealtime() < until) stage = value;
+    static synchronized void mark(boolean create, Stage value) {
+        if (SystemClock.elapsedRealtime() >= until) return;
+        if (create) registration = value;
+        else assertion = value;
     }
     static synchronized String result() {
-        if (stage == null) return null;
-        String message = SystemClock.elapsedRealtime() < until ? stage.message : "Check expired. Try again within two minutes.";
-        stage = null;
+        if (until == 0) return null;
+        String message;
+        if (SystemClock.elapsedRealtime() >= until) {
+            message = "Check expired. Try again within two minutes.";
+        } else if (registration == null && assertion == null) {
+            message = "No passkey request reached this provider. Check the preferred service in Android settings. On Android 15 or newer without Play services, try Vanadium.";
+        } else {
+            message = "Create · " + (registration == null ? "No request" : registration.message)
+                    + "\n\nUse · " + (assertion == null ? "No request" : assertion.message);
+        }
+        registration = assertion = null;
         until = 0;
         return message;
     }

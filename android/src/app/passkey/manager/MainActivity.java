@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
         stack.setPadding(px(24),px(28),px(24),px(32));scroll.addView(stack);
         ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_key);
         stack.addView(mark,px(51),px(51));
-        TextView tag=text("PASSKEY MANAGER     /     0.1.3",12,PINE,18);tag.setLetterSpacing(.11f);tag.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView tag=text("PASSKEY MANAGER     /     0.1.4",12,PINE,18);tag.setLetterSpacing(.11f);tag.setTypeface(Typeface.DEFAULT_BOLD);
         TextView h=text(title,32,INK,12);h.setTypeface(Typeface.DEFAULT_BOLD);h.setLetterSpacing(-.035f);
         text(body,16,SUB,8).setPadding(0,0,0,px(12));
         setContentView(scroll);
@@ -86,25 +86,23 @@ public final class MainActivity extends Activity {
         }else{
             page("Vault locked","Unlock with your phone to view saved passkeys or back up this vault.");
             button("Unlock vault",true,()->verified(()->Bridge.call(this,op("list")),this::list));
-            settings();openSite();handoff();card("Test data only. Save a recovery key and back up after each change.",WARM);
+            settings();openSite();handoff();card("Disposable files and empty test wallets only. Never use this preview to protect funds.",WARM);
         }
     }
     private void settings(){button("Enable in Android settings",false,()->{
         try {startActivity(new Intent(android.provider.Settings.ACTION_CREDENTIAL_PROVIDER,Uri.parse("package:"+getPackageName())));}
         catch(Exception ex){startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}
     });}
+    private enum Site {
+        FILEKEY("FileKey", "https://filekey.app/web/"),
+        NURI("Nuri", "https://app.nuri.com/");
+        final String name, url;
+        Site(String name,String url){this.name=name;this.url=url;}
+    }
     private void handoff(){
         button("Check browser handoff",false,()->{
-            String status=Handoff.enabled(this);
-            TextView instructions=new TextView(this);
-            instructions.setTextSize(16);
-            instructions.setTextColor(INK);
-            instructions.setBackgroundColor(Color.WHITE);
-            instructions.setPadding(px(22),px(18),px(22),px(14));
-            instructions.setText("Check passkey creation\n\n"+status+"\n\nChoose a browser, try Create in FileKey, then return here within two minutes. Only the last step is kept in memory, with no account or site data. A restart clears the check.");
-            String[] packages={BrowserTrust.BRAVE,BrowserTrust.VANADIUM,BrowserTrust.CHROME};
-            sensitive=new AlertDialog.Builder(this).setCustomTitle(instructions)
-                .setItems(new String[]{"Brave","Vanadium","Chrome"},(d,i)->launch(packages[i],true))
+            sensitive=new AlertDialog.Builder(this).setTitle("Choose a site to check")
+                .setItems(new String[]{"FileKey","Nuri"},(d,i)->chooseBrowser(i==0?Site.FILEKEY:Site.NURI,true))
                 .setNegativeButton("Cancel",null).create();
             sensitive.show();
         });
@@ -112,30 +110,49 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         String result=Handoff.result();
-        if(result!=null)notice("Passkey creation check",result);
+        if(result!=null)notice("Browser handoff",result);
     }
     private void openSite(){
-        button("Open FileKey in Brave",false,()->launch(BrowserTrust.BRAVE,false));
-        button("Open FileKey in Vanadium",false,()->launch(BrowserTrust.VANADIUM,false));
-        button("Open FileKey in Chrome",false,()->launch(BrowserTrust.CHROME,false));
+        button("Open FileKey",false,()->chooseBrowser(Site.FILEKEY,false));
+        if(Bridge.exists(this))button("Open Nuri",false,()->chooseBrowser(Site.NURI,false));
     }
-    private void launch(String browser,boolean check){
+    private void chooseBrowser(Site target,boolean check){
+        if(target==Site.NURI && !Bridge.exists(this))return;
+        TextView instructions=new TextView(this);
+        instructions.setTextSize(16);
+        instructions.setTextColor(INK);
+        instructions.setBackgroundColor(Color.WHITE);
+        instructions.setPadding(px(22),px(18),px(22),px(14));
+        String copy=(check?"Check ":"Open ")+target.name+" in a browser\n"+target.url;
+        if(target==Site.NURI)copy+="\n\nEmpty test wallets only. Never use this build to protect funds.";
+        if(check)copy+="\n\n"+Handoff.enabled(this)+" Try creating or using a passkey, then return within two minutes. Only the last step of each operation is kept in memory.";
+        instructions.setText(copy);
+        String[] packages={BrowserTrust.BRAVE,BrowserTrust.VANADIUM,BrowserTrust.CHROME};
+        sensitive=new AlertDialog.Builder(this).setCustomTitle(instructions)
+            .setItems(new String[]{"Brave","Vanadium","Chrome"},(d,i)->launch(target,packages[i],check))
+            .setNegativeButton("Cancel",null).create();
+        sensitive.show();
+    }
+    private void launch(Site target,String browser,boolean check){
         try{
-            Intent site=new Intent(Intent.ACTION_VIEW,Uri.parse("https://filekey.app/web/")).setPackage(browser);
+            Ceremony.requireBrowser(browser,getPackageManager().getPackageInfo(browser,
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES).signingInfo);
+            Intent site=new Intent(Intent.ACTION_VIEW,Uri.parse(target.url)).setPackage(browser);
             if(check)Handoff.start();
             startActivity(site);
         }catch(Exception ex){
             if(check)Handoff.result();
-            notice("Browser unavailable","Install the selected stable browser or choose another one. On RestlessOS, Vanadium is available in Apps.");
+            notice("Browser unavailable","Install a verified stable browser or choose another one. On RestlessOS, Vanadium is available in Apps.");
         }
     }
     private void list(JSONObject res){
         JSONArray a=res.optJSONArray("entries");
-        page("Passkeys",a.length()==0?"No passkeys yet. Enable this provider and create one on FileKey.":"This device holds "+a.length()+" passkey"+(a.length()==1?".":"s."));
+        page("Passkeys",a.length()==0?"No passkeys yet. Enable this provider and create a test passkey in your browser.":"This device holds "+a.length()+" passkey"+(a.length()==1?".":"s."));
         for(int i=0;i<a.length();i++){
             JSONObject x=a.optJSONObject(i);boolean p=x.optBoolean("prf");
             card(x.optString("rp")+"   ·   "+(p?"PRF":"Sign-in only")+"\n"+clean(x.optString("name")),p?MINT:WARM);
         }
+        openSite();
         button("Back up to Nostr",true,()->relay(false));
         button("Nostr public key",false,()->verified(()->Bridge.call(this,op("identity")),r->
             notice("Nostr identity","Your vault passkey determines this public key. No relay was contacted.\n\n"+r.optString("pubkey"))));

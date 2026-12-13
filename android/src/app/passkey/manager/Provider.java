@@ -40,7 +40,7 @@ public final class Provider extends CredentialProviderService {
         BeginCreateCredentialResponse.Builder response = new BeginCreateCredentialResponse.Builder();
         if (TYPE.equals(request.getType()) && !cancel.isCanceled() && Bridge.exists(this)) {
             response.addCreateEntry(new CreateEntry(entry(null)));
-            Handoff.mark(Handoff.Stage.OFFERED);
+            Handoff.mark(true, Handoff.Stage.OFFERED);
         }
         out.onResult(response.build());
     }
@@ -56,6 +56,7 @@ public final class Provider extends CredentialProviderService {
         for (BeginGetCredentialOption option : request.getBeginGetCredentialOptions()) {
             if (TYPE.equals(option.getType()) && !cancel.isCanceled()) {
                 response.addCredentialEntry(new CredentialEntry(option, entry(option.getId())));
+                Handoff.mark(false, Handoff.Stage.OFFERED);
                 break;
             }
         }

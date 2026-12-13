@@ -41,28 +41,42 @@ public final class Ceremony extends Activity {
         if (state != null) { finish(); return; }
         try {
             decodeRequest();
-            if (create) {
-                Handoff.mark(Handoff.Stage.OPENED);
-                JSONObject extensions = request.getJSONObject("options").optJSONObject("extensions");
-                if ("filekey.app".equals(rp) && (extensions == null || extensions.optJSONObject("prf") == null)) {
-                    Handoff.mark(Handoff.Stage.NO_PRF);
-                    fail("FileKey needs PRF for encryption. The browser did not send it. No passkey was saved.");
-                    return;
-                }
+            String origin = request.getString("origin");
+            wasDemo = Bridge.demo(this);
+            if (wasDemo && (create || !"https://filekey.app".equals(origin) || !"filekey.app".equals(rp))) {
+                fail("The public demo is for FileKey only. Exit the demo and set up a private test vault.");
+                return;
+            }
+            request.put("expectedDemo", wasDemo);
+            Handoff.mark(create, Handoff.Stage.OPENED);
+            JSONObject options = request.getJSONObject("options");
+            JSONObject extensions = options.optJSONObject("extensions");
+            JSONObject prf = extensions == null ? null : extensions.optJSONObject("prf");
+            boolean fileKey = "filekey.app".equals(rp);
+            boolean nuri = "nuri.com".equals(rp);
+            // Nuri also sends ordinary authentication assertions without PRF.
+            if ((fileKey || (create && nuri)) && prf == null) {
+                Handoff.mark(create, Handoff.Stage.NO_PRF);
+                fail("This operation needs PRF for encryption. The browser did not send the extension.");
+                return;
+            }
+            if (!create && fileKey && prf.optJSONObject("eval") == null &&
+                    prf.optJSONObject("evalByCredential") == null) {
+                Handoff.mark(false, Handoff.Stage.NO_PRF);
+                fail("The browser did not request a FileKey PRF result.");
+                return;
             }
             String prompt = "Verify your identity to " + (create ? "save a passkey" : "use a passkey")
-                    + " for\n\n" + request.getString("origin");
-            if (create) prompt += "\n\nAccount\n" +
-                    label(request.getJSONObject("options").getJSONObject("user").getString("name"));
-            if (request.getJSONObject("options").optJSONObject("extensions") != null
-                    && request.getJSONObject("options").getJSONObject("extensions").has("prf")) {
-                prompt += "\n\nThis site requests a passkey with encryption support (PRF).";
-            }
-            wasDemo=Bridge.demo(this);
-            request.put("expectedDemo",wasDemo);
-            if (!wasDemo) prompt = "Experimental build. Use test accounts and disposable files only.\n\n"+prompt;
+                    + " for\n\n" + origin;
+            if (!rp.equals(new URI(origin).getHost())) prompt += "\nPasskey domain: " + rp;
+            if (create) prompt += "\n\nAccount\n" + label(options.getJSONObject("user").getString("name"));
+            if (prf != null) prompt += "\n\nThis site requests passkey encryption support (PRF).";
             if (wasDemo) {
                 prompt = "PUBLIC DEMO   ·   FileKey test passkey\nAnyone can use this demo key. Never use it for private files or real accounts.\n\n" + prompt;
+            } else if (nuri) {
+                prompt = "Experimental provider. Use an empty test wallet only. Never use it to protect funds.\n\n" + prompt;
+            } else {
+                prompt = "Experimental build. Use test accounts and disposable files only.\n\n" + prompt;
             }
             AlertDialog dialog = new AlertDialog.Builder(this)
                     .setTitle(create ? "Save passkey?" : "Use passkey?")
@@ -71,7 +85,7 @@ public final class Ceremony extends Activity {
                     .setOnCancelListener(d -> finish())
                     .setPositiveButton("Verify", (d, i) -> Unlock.verify(this, () -> {
                         if (!active()) return;
-                        if (create) Handoff.mark(Handoff.Stage.VERIFIED);
+                        Handoff.mark(create, Handoff.Stage.VERIFIED);
                         verifiedAt = SystemClock.elapsedRealtime();
                         getWindow().getDecorView().postDelayed(()->{ if(active())finish(); },60_000);
                         if (create || wasDemo) submit(null);
@@ -79,7 +93,7 @@ public final class Ceremony extends Activity {
                     }, this::finish)).create();
             secureShow(dialog);
         } catch (Exception e) {
-            if (create) Handoff.mark(Handoff.Stage.REJECTED);
+            Handoff.mark(create, Handoff.Stage.REJECTED);
             fail("Use Vanadium, Brave Stable or Chrome Stable on an HTTPS site with a matching passkey domain.");
         }
     }
@@ -122,11 +136,17 @@ public final class Ceremony extends Activity {
                 return "https://filekey.app";
             }
         }
+        requireBrowser(caller.getPackageName(), info);
+        return caller.getOrigin();
+    }
+
+    static void requireBrowser(String packageName, SigningInfo info) throws Exception {
+        if (info == null || info.hasMultipleSigners()) throw new SecurityException();
         for (Signature s : info.getSigningCertificateHistory()) {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(s.toByteArray());
             StringBuilder hex = new StringBuilder();
             for (byte b : bytes) hex.append(Integer.toHexString(256 | (b & 255)), 1, 3);
-            if (BrowserTrust.accepts(caller.getPackageName(), hex.toString())) return caller.getOrigin();
+            if (BrowserTrust.accepts(packageName, hex.toString())) return;
         }
         throw new SecurityException();
     }
@@ -157,12 +177,11 @@ public final class Ceremony extends Activity {
         String origin = origin(caller);
         if (origin.endsWith("/")) origin = origin.substring(0, origin.length() - 1);
         URI uri = new URI(origin);
-        if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getRawUserInfo() != null ||
-                !origin.equals("https://" + uri.getRawAuthority())) throw new SecurityException();
+        if (uri.getHost() == null) throw new SecurityException();
         JSONObject options = new JSONObject(data.getString(Provider.KEY + "REQUEST_JSON"));
         rp = create ? options.getJSONObject("rp").optString("id", uri.getHost())
                     : options.optString("rpId", uri.getHost());
-        if (!uri.getHost().equals(rp)) throw new SecurityException();
+        if (!BrowserTrust.permitsRP(origin, rp)) throw new SecurityException();
 
         request = new JSONObject().put("op", create ? "create" : "get")
                 .put("options", options).put("origin", origin);
@@ -186,19 +205,29 @@ public final class Ceremony extends Activity {
             try {
                 JSONArray entries = Bridge.call(this, new JSONObject().put("op","list").put("expectedDemo",wasDemo)).getJSONArray("entries");
                 JSONArray allow = request.getJSONObject("options").optJSONArray("allowCredentials");
+                JSONObject ext = request.getJSONObject("options").optJSONObject("extensions");
+                JSONObject prf = ext == null ? null : ext.optJSONObject("prf");
+                JSONObject byID = prf == null ? null : prf.optJSONObject("evalByCredential");
                 ArrayList<String> ids = new ArrayList<>(), names = new ArrayList<>();
                 for (int i = 0; i < entries.length(); i++) {
                     JSONObject entry = entries.getJSONObject(i);
                     String id = entry.getString("id");
                     if (!rp.equals(entry.getString("rp")) || !allowed(id, allow)) continue;
-                    if(!entry.optBoolean("prf") && rp.equals("filekey.app"))continue;
+                    JSONObject eval = byID == null ? null : byID.optJSONObject(id);
+                    if (eval == null && prf != null) eval = prf.optJSONObject("eval");
+                    if ("filekey.app".equals(rp) && eval == null) continue;
+                    if (eval != null && !entry.optBoolean("prf")) continue;
                     ids.add(id);
                     names.add(label(entry.getString("name")) + "  ·  " + id.substring(0, Math.min(8, id.length()))
                             + (entry.optBoolean("prf") ? "" : "  ·  Sign-in only, no PRF"));
                 }
                 runOnUiThread(() -> {
                     if (!active()) return;
-                    if (ids.isEmpty()) { fail("No matching passkeys for " + rp + "."); return; }
+                    if (ids.isEmpty()) {
+                        Handoff.mark(false, Handoff.Stage.NO_MATCH);
+                        fail("No matching passkey with the required capabilities for " + rp + ".");
+                        return;
+                    }
                     secureShow(new AlertDialog.Builder(this).setTitle("Choose a passkey for " + rp)
                             .setItems(names.toArray(new String[0]), (d, i) -> submit(ids.get(i)))
                             .setOnCancelListener(d -> finish())
@@ -229,13 +258,13 @@ public final class Ceremony extends Activity {
                 }
                 runOnUiThread(() -> {
                     if (!active()) return;
-                    if (create) Handoff.mark(Handoff.Stage.SAVED);
+                    Handoff.mark(create, Handoff.Stage.RETURNED);
                     setResult(RESULT_OK, result);
                     finish();
                 });
             } catch (Exception e) {
-                if (create) Handoff.mark(Handoff.Stage.FAILED);
-                runOnUiThread(() -> fail("Check your vault in Passkey Manager. This preview requires an exact website domain and ES256."));
+                Handoff.mark(create, Handoff.Stage.FAILED);
+                runOnUiThread(() -> fail("Check your vault in Passkey Manager. This preview requires an approved website domain and ES256."));
             }
         }).start();
     }
