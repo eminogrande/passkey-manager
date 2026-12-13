@@ -30,6 +30,8 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           ./ios/ci/go.sh
+      - name: Start a fresh iPhone simulator
+        run: ./ios/ci/boot.sh
       - name: Test the shared engine
         run: |
           go version

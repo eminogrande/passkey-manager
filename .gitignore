@@ -27,3 +27,6 @@ local.properties
 *.xcuserstate
 xcuserdata/
 DerivedData/
+*.pk8
+password.txt
+__pycache__/

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 dir=$(mktemp -d)
-udid=
+udid=$PM_SIM
 relay=
 cleanup() {
   if [[ -n "$relay" ]]; then kill "$relay" 2>/dev/null || true; fi
@@ -18,13 +18,7 @@ test -x "$app/PlugIns/PasskeyProvider.appex/PasskeyProvider"
 # Simulator uses an ad hoc signature. No Apple account or signing assets.
 codesign --force --sign - "$app/PlugIns/PasskeyProvider.appex"
 codesign --force --sign - "$app"
-device=$(xcrun simctl list devices available -j | python3 -c '
-import json,sys
-devices=json.load(sys.stdin)["devices"]
-print(next(d["udid"] for runtime in sorted(devices,reverse=True) if ".iOS-" in runtime for d in devices[runtime] if "iPhone" in d["name"]))')
-udid=$(xcrun simctl clone "$device" "PM-$RANDOM")
-xcrun simctl boot "$udid"
-xcrun simctl bootstatus "$udid" -b
+xcrun simctl bootstatus "$udid" -b > "$dir/boot.log" || { tail "$dir/boot.log"; exit 1; }
 xcrun simctl install "$udid" "$app"
 bundle=app.eminogrande.passkeymanager
 # Trust a temporary test certificate on this disposable simulator only.
@@ -36,14 +30,21 @@ x509_extensions=ext
 [dn]
 CN=Passkey Manager CI
 [ext]
-basicConstraints=critical,CA:TRUE
-keyUsage=critical,keyCertSign,digitalSignature,keyEncipherment
+basicConstraints=critical,CA:TRUE,pathlen:0
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+[server]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
 subjectAltName=IP:127.0.0.1
 CONF
 openssl req -new -newkey rsa:2048 -x509 -nodes -sha256 -days 1 -config "$dir/test.cnf" \
-  -keyout "$dir/key.pem" -out "$dir/cert.pem"
-openssl x509 -in "$dir/cert.pem" -outform der -out "$dir/test.cer"
+  -keyout "$dir/ca.key" -out "$dir/ca.pem"
+openssl req -new -newkey rsa:2048 -nodes -subj '/CN=127.0.0.1' -keyout "$dir/key.pem" -out "$dir/server.csr"
+openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -CAcreateserial \
+  -extfile "$dir/test.cnf" -extensions server -days 1 -sha256 -out "$dir/cert.pem"
+openssl x509 -in "$dir/ca.pem" -outform der -out "$dir/test.cer"
 xcrun simctl keychain "$udid" add-root-cert "$dir/test.cer"
 python3 tests/loopback.py "$dir/cert.pem" "$dir/key.pem" --android-event >"$dir/relay.log" &
 relay=$!

@@ -1,12 +1,16 @@
-# Passkey Manager 0.1
+# Passkey Manager
 
-This Android proof of concept is for disposable test accounts and files only. The APK contains a public FileKey test credential. Anyone with the APK can reproduce its encryption identity. Private test vaults use a separate, randomly generated passkey.
+This Android and iOS proof of concept is for disposable test accounts and files only. Both apps contain a public FileKey test credential. Anyone with the APK can reproduce its encryption identity. Private test vaults use a separate, randomly generated passkey.
+
+[iOS and TestFlight setup from Linux](ios/README.md) · [Hosted iOS checks](https://github.com/eminogrande/passkey-manager/actions/workflows/ios.yml)
 
 [Download the Android test APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.0/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.0/SHA256SUMS) · [Build instructions](#build-and-verification) · [Test results and known limits](VERIFICATION.md)
 
+For iOS 18 and later, follow the [iPhone setup and two-device test](ios/README.md#two-device-acceptance-test). Transfer is a manual Nostr backup and restore with one writer.
+
 The next Android test is to decrypt the bundled sample in current Chrome on a physical phone. FileKey's reference code passed the cross-device check. Live browser handoff and direct Google Password Manager transfer remain unverified.
 
-## Try the same passkey
+## Try the same passkey on Android
 
 1. Install the signed APK on a 64-bit Android 14 or newer phone with a screen lock and Chrome Stable. Select **Try the FileKey demo**, then **Check demo passkey**. Confirm with your phone. The check compares the PRF fingerprint with the one used for the sample.
 2. Tap **Save encrypted sample** and save `demo.txt.filekey`. Tap **Enable in Android settings** and enable Passkey Manager as a credential provider. On some devices this is under Passwords, passkeys and accounts. Leave other providers installed.
