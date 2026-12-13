@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"pm/core"
+	"pm/nostr"
 )
 
 // MaxRequest bounds the size of a single request, including its encoded vault.
@@ -14,13 +15,20 @@ const MaxRequest = 16 << 20
 var b64 = base64.RawURLEncoding.Strict()
 
 type request struct {
-	Op, Root, Local, Blob, Origin, Hash, ID, CXF string
-	Relays                                       []string
-	Options, Exchange                            json.RawMessage
+	Op, Root, Local, Blob, Origin, Hash, ID, CXF, Event string
+	Relays                                              []string
+	Options, Exchange                                   json.RawMessage
 }
 type obj map[string]any
 
 func run(q request) (obj, error) {
+	if q.Op == "publish" {
+		if q.Local != "" || q.Root != "" || q.Blob != "" || q.CXF != "" || q.Origin != "" || q.Hash != "" || q.ID != "" || len(q.Options)+len(q.Exchange) != 0 {
+			return nil, errors.New("publish accepts only an event and relays")
+		}
+		n, err := nostr.PublishPrepared(q.Event, q.Relays)
+		return obj{"accepted": n}, err
+	}
 	out := obj{}
 	root, e := b64.DecodeString(q.Root)
 	if e != nil {
@@ -36,6 +44,13 @@ func run(q request) (obj, error) {
 	blob, e := b64.DecodeString(q.Blob)
 	if e != nil {
 		return nil, e
+	}
+	if q.Op == "prepare" {
+		if q.Local == "" || q.Root != "" || len(blob) == 0 || len(q.Relays) != 0 || q.Event != "" {
+			return nil, errors.New("prepare requires an original device and a local vault only")
+		}
+		signed, err := nostr.Prepare(root, blob)
+		return obj{"event": signed}, err
 	}
 	var vault []byte
 	if len(blob) > 0 {

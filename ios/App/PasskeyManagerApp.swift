@@ -1,9 +1,11 @@
 import AuthenticationServices
+import AVFoundation
 import CryptoKit
 import Foundation
 import LocalAuthentication
 import SwiftUI
 import UniformTypeIdentifiers
+import VisionKit
 
 @main
 struct PasskeyManagerApp: App {
@@ -60,6 +62,16 @@ private func web64(_ data: Data) -> String {
         .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "=", with: "")
 }
 
+// A recovery QR carries only the key. Relay selection stays with the user.
+private func recoveryQR(_ payload: String) -> String? {
+    guard payload.utf8.count == 47, payload.hasPrefix("PM1:") else { return nil }
+    let key = String(payload.dropFirst(4))
+    let base64 = key.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    guard let bytes = Data(base64Encoded: base64 + "="), bytes.count == 32,
+          web64(bytes).utf8.elementsEqual(key.utf8) else { return nil }
+    return key
+}
+
 #if DEBUG
 // A dedicated launch mode for CI. No App Group, user vault, Keychain or public relay.
 private func runSmoke() throws {
@@ -76,6 +88,8 @@ private func runSmoke() throws {
     }
     let root = String(decoding: try asset("key", "txt"), as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard recoveryQR("PM1:" + root) == root, recoveryQR(root) == nil,
+          recoveryQR("PM1:" + root + "?relay=other") == nil else { throw AppFailure.sampleMismatch }
     var blob = web64(try asset("demo", "pkv"))
     #if targetEnvironment(simulator)
     // CI may supply only a port on loopback. The signed fixture came from
@@ -215,6 +229,58 @@ private enum Command: Sendable {
 }
 
 @MainActor
+private struct RecoveryCamera: UIViewControllerRepresentable {
+    let receive: (String?) -> Void
+
+    @MainActor
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        var callback: ((String?) -> Void)?
+
+        func finish(_ scanner: DataScannerViewController, _ key: String?) {
+            guard let receive = callback else { return }
+            callback = nil
+            scanner.stopScanning()
+            receive(key)
+        }
+
+        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            guard case .barcode(let code)? = items.first else { return }
+            finish(scanner, code.payloadStringValue.flatMap(recoveryQR))
+        }
+
+        func dataScanner(_ scanner: DataScannerViewController,
+                         becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            finish(scanner, nil)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                                                recognizesMultipleItems: false)
+        let handler = context.coordinator
+        handler.callback = receive
+        scanner.delegate = handler
+        Task { @MainActor in
+            let granted = await AVCaptureDevice.requestAccess(for: .video)
+            guard handler.callback != nil else { return }
+            guard granted, DataScannerViewController.isAvailable else { handler.finish(scanner, nil); return }
+            do { try scanner.startScanning() } catch { handler.finish(scanner, nil) }
+        }
+        return scanner
+    }
+
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        coordinator.callback = nil
+        scanner.stopScanning()
+    }
+}
+
+@MainActor
 private struct ManagerScreen: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
@@ -223,6 +289,8 @@ private struct ManagerScreen: View {
     @State private var value = ""
     @State private var relay = ""
     @State private var recovery = ""
+    @State private var scanning = false
+    @State private var scanned = false
     @State private var message = ""
     @State private var failure = ""
     @State private var restored = false
@@ -241,9 +309,7 @@ private struct ManagerScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 12) {
-                        Image(systemName: "key.fill").font(.title3).frame(width: 42, height: 42)
-                            .foregroundStyle(.white).background(pine, in: RoundedRectangle(cornerRadius: 14))
-                            .accessibilityHidden(true)
+                        Text("🔐").font(.largeTitle).accessibilityHidden(true)
                         Text("PASSKEY MANAGER").font(.caption.bold()).tracking(1.3).foregroundStyle(accent)
                         Spacer()
                         if context != nil { ProgressView() }
@@ -259,7 +325,7 @@ private struct ManagerScreen: View {
             .privacySensitive()
             if phase != .active {
                 background.ignoresSafeArea()
-                Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(accent)
+                Text("🔐").font(.largeTitle)
             }
         }
         .tint(accent)
@@ -273,7 +339,26 @@ private struct ManagerScreen: View {
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             guard current == session, context == nil else { return }
             if [.vault, .backup, .pull, .identity, .recovery].contains(page) { lock() }
-            if page == .restore { recovery = "" }
+            if page == .restore { clearRecovery() }
+        }
+        .sheet(isPresented: $scanning) {
+            VStack {
+                Text("Scan the recovery QR on your own device.").font(.headline).padding()
+                RecoveryCamera { key in
+                    guard scanning, page == .restore, phase != .background else { return }
+                    scanning = false
+                    guard let key else {
+                        failure = "Could not scan a recovery QR. Try again or type the key."
+                        return
+                    }
+                    scanned = true
+                    recovery = key
+                    session = UUID()
+                }
+                Button("Cancel") { clearRecovery() }.padding()
+            }
+            .privacySensitive()
+            .overlay { if phase != .active { background.ignoresSafeArea() } }
         }
         .confirmationDialog("Import a disposable CXF file?", isPresented: $confirmImport, titleVisibility: .visible) {
             Button("Choose file") { choosing = true }
@@ -360,14 +445,33 @@ private struct ManagerScreen: View {
             if publish {
                 heading("Encrypted backup", "Write down your recovery key first. Publishing replaces your previous snapshot on the selected relays.")
             } else if restore {
-                heading("Restore vault", "Use the original device’s 43-character recovery key. This device can fetch updates but cannot publish.")
+                heading("Restore vault", "Scan the original device’s recovery QR or type its 43-character key. Only use a code from your own device.")
             } else {
                 heading("Fetch updates", "Add passkeys from the original device’s backup. Passkeys created here stay local.")
             }
             if restore {
                 group {
-                    SecureField("Recovery key", text: $recovery)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().frame(minHeight: 44)
+                    if scanned {
+                        Label("Recovery key scanned", systemImage: "checkmark.circle")
+                        Button("Clear key") { clearRecovery() }
+                    } else {
+                        if DataScannerViewController.isSupported {
+                            Button {
+                                recovery = ""
+                                failure = ""
+                                session = UUID()
+                                scanning = true
+                            } label: {
+                                row("Scan recovery QR", "qrcode.viewfinder")
+                            }
+                            Divider()
+                        }
+                        SecureField("Recovery key", text: $recovery)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().frame(minHeight: 44)
+                            .onChange(of: recovery) { _, key in
+                                if context == nil && !key.isEmpty { session = UUID() }
+                            }
+                    }
                 }
             }
             group {
@@ -393,7 +497,7 @@ private struct ManagerScreen: View {
                 if restore {
                     let key = recovery.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard key.utf8.count == 43 else { failure = "Check all 43 characters in the recovery key."; return }
-                    recovery = ""
+                    clearRecovery()
                     run(.restore(addresses, key))
                 } else if publish {
                     run(.backup(addresses))
@@ -460,6 +564,12 @@ private struct ManagerScreen: View {
         Button(action: handler) { row(title, icon) }
     }
 
+    private func clearRecovery() {
+        scanning = false
+        scanned = false
+        recovery = ""
+    }
+
     private func clear() {
         session = UUID()
         context?.invalidate()
@@ -467,7 +577,7 @@ private struct ManagerScreen: View {
         accounts.removeAll()
         value = ""
         relay = ""
-        recovery = ""
+        clearRecovery()
         message = ""
         failure = ""
         restored = false

@@ -98,7 +98,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private func page(_ title: String) {
         loadViewIfNeeded()
         for subview in stack.arrangedSubviews { subview.removeFromSuperview() }
-        text("PASSKEY MANAGER", .caption1, .secondaryLabel)
+        text("🔐", .largeTitle)
         text(title, .title1)
     }
 

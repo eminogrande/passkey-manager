@@ -27,6 +27,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a recovery QR code from your other device. Images stay on this device.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Verify your identity to unlock your passkeys and encrypted vault.</string>
 	<key>PMAppGroup</key>
@@ -37,7 +39,10 @@
 		<false/>
 	</dict>
 	<key>UILaunchScreen</key>
-	<dict/>
+	<dict>
+		<key>UIImageName</key>
+		<string>LockEmoji</string>
+	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

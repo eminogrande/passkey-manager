@@ -397,3 +397,66 @@ func TestRelayValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestPreparedRetry(t *testing.T) {
+	root := make([]byte, 32)
+	blob, err := core.Seal(root, []byte("offline-only secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := Prepare(root, blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e event
+	if json.Unmarshal([]byte(raw), &e) != nil || e.Content != base64.StdEncoding.EncodeToString(blob) {
+		t.Fatal("wrong prepared vault")
+	}
+	// The publisher receives the event alone. A retry must send the exact
+	// same ID and signature, even after the original keys are unavailable.
+	var calls atomic.Int32
+	relay, roots := fakeRelay(t, func(request []byte) [][]any {
+		if string(request) != `["EVENT",`+raw+`]` {
+			t.Error("event changed in transit")
+		}
+		calls.Add(1)
+		return [][]any{{"OK", e.ID, true, ""}}
+	})
+	send := func(s string) (int, error) { return publishPrepared(s, []string{relay}, roots) }
+	for range 2 {
+		if n, err := send(raw); err != nil || n != 1 {
+			t.Fatal(n, err)
+		}
+	}
+	// A valid signature on non-vault content must also fail locally.
+	key, err := derive(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidContent := func(data []byte) string {
+		bad := e
+		bad.Content = base64.StdEncoding.EncodeToString(data)
+		digest := bad.digest()
+		sig, err := sign(key, digest, make([]byte, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bad.ID = fmt.Sprintf("%x", digest)
+		bad.Sig = fmt.Sprintf("%x", sig)
+		out, _ := json.Marshal(bad)
+		return string(out)
+	}
+	for _, bad := range []string{
+		"", strings.Repeat("x", maxMessage), raw[:len(raw)-1] + `,"extra":"secret"}`,
+		strings.Replace(raw, e.Sig, strings.Repeat("0", 128), 1),
+		strings.Replace(raw, "pm/pkv/v1", "other", 1),
+		invalidContent(make([]byte, 60)), invalidContent([]byte("PMV1")),
+	} {
+		if n, err := send(bad); err == nil || n != 0 {
+			t.Error("accepted invalid prepared event")
+		}
+	}
+	if calls.Load() != 2 {
+		t.Error("contacted relay with invalid data")
+	}
+}

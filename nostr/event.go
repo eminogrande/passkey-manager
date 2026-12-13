@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -82,9 +83,10 @@ func snapshot(root, ciphertext []byte, createdAt int64) (event, error) {
 }
 
 func (e event) validate(pub string) ([]byte, bool) {
-	if e.PubKey != pub || e.Kind != kind || e.CreatedAt <= 0 ||
+	if len(pub) != 64 || e.PubKey != pub || e.Kind != kind || e.CreatedAt <= 0 ||
 		len(e.Tags) != 1 || len(e.Tags[0]) != 2 || e.Tags[0][0] != "d" || e.Tags[0][1] != identifier ||
-		len(e.Sig) != 128 || len(e.Content) > base64.StdEncoding.EncodedLen(maxCiphertext) {
+		len(e.Sig) != 128 || len(e.Content) > base64.StdEncoding.EncodedLen(maxCiphertext) ||
+		strings.ContainsAny(e.Content, "\r\n") || strings.ToLower(pub) != pub || strings.ToLower(e.Sig) != e.Sig {
 		return nil, false
 	}
 	msg := e.digest()
@@ -163,6 +165,41 @@ func fanOut(relays []string, run func(int, string) error) (int, error) {
 	return count, nil
 }
 
+// Prepare authenticates and signs a vault offline. Store the exact returned
+// string for retries. It contains no secret other than the encrypted snapshot.
+func Prepare(root, ciphertext []byte) (string, error) {
+	e, err := snapshot(root, ciphertext, time.Now().Unix())
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(e)
+	return string(data), err
+}
+
+// PublishPrepared needs no vault keys. Verify the signature and the exact
+// format produced by Prepare, then resend the original event on each retry.
+// Only the writer and restore path can authenticate the inner GCM tag.
+func PublishPrepared(raw string, relays []string) (int, error) {
+	return publishPrepared(raw, relays, nil)
+}
+
+func publishPrepared(raw string, relays []string, roots *x509.CertPool) (int, error) {
+	var e event
+	if len(raw) > base64.StdEncoding.EncodedLen(maxCiphertext)+512 || json.Unmarshal([]byte(raw), &e) != nil {
+		return 0, errors.New("nostr: malformed prepared event")
+	}
+	data, ok := e.validate(e.PubKey)
+	if !ok || len(data) < 4+16+12+16 || string(data[:4]) != "PMV1" {
+		return 0, errors.New("nostr: invalid signed vault")
+	}
+	// Reject extra or duplicate fields, including any unsigned metadata.
+	canonical, _ := json.Marshal(e)
+	if string(canonical) != raw {
+		return 0, errors.New("nostr: invalid event encoding")
+	}
+	return e.broadcast(relays, roots)
+}
+
 // Publish signs once and counts positive acknowledgments from distinct relays.
 // Acceptance does not prove that a relay will retain or return the event.
 func Publish(root, ciphertext []byte, relays []string) (int, error) {
@@ -174,6 +211,10 @@ func publish(root, ciphertext []byte, relays []string, roots *x509.CertPool) (in
 	if err != nil {
 		return 0, err
 	}
+	return e.broadcast(relays, roots)
+}
+
+func (e event) broadcast(relays []string, roots *x509.CertPool) (int, error) {
 	return fanOut(relays, func(_ int, relay string) error { return post(e, relay, roots) })
 }
 
