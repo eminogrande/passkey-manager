@@ -1,5 +1,13 @@
 # Verification record
 
+## Android 0.1.2 and Brave
+
+- On Android 14 AOSP, Passkey Manager 0.1 was enabled and preferred. A separate test client issued a FileKey-shaped registration request. In demo mode, Android returned TYPE_NO_CREATE_OPTIONS without showing a picker. A provider timeout was also logged during this slow emulator run. Independently, the provider source offers no creation entry without a private vault.
+- After exiting demo and completing device verification, the app reported Vault created. Repeating the request opened the system passkey creation sheet with Passkey Manager listed. Continuing opened the provider, which rejected the test app as an untrusted browser. This tests the Android picker boundary, not Brave or Chrome.
+- The 0.1.2 update installed over the original APK. The installed digest matched the build, the private vault was still present and Android retained the preferred provider. The home screen offered Open FileKey in Brave and Check browser handoff.
+- The host-side browser trust test accepted the exact release package and signer pairs from the Google allowlist. Crossed signers, Brave Beta, Nightly, a lookalike package and a wrong signer were rejected. No live Brave session on RestlessOS has been verified.
+- Both jobs on the [main iOS run](https://github.com/eminogrande/passkey-manager/actions/runs/49141993839) passed. Signing and upload were skipped on push as designed.
+
 ## Android 0.1.1 and iOS test builds
 
 - The Android 0.1.1 APK has the same application ID and certificate as 0.1, a higher version code and verified signature and alignment. Its opt-in Chrome check reports the latest passkey creation stage in memory. It cannot force Chrome or Play Services to dispatch requests.

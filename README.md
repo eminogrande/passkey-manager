@@ -4,32 +4,38 @@ This Android and iOS proof of concept is for disposable test accounts and files 
 
 [iOS and TestFlight setup from Linux](ios/README.md) · [Hosted iOS checks](https://github.com/eminogrande/passkey-manager/actions/workflows/ios.yml)
 
-[Download the Android test APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.1/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.1/SHA256SUMS) · [Build instructions](#build-and-verification) · [Test results and known limits](VERIFICATION.md)
+[Download the Android test APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.2/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.2/SHA256SUMS) · [Build instructions](#build-and-verification) · [Test results and known limits](VERIFICATION.md)
 
 For iOS 18 and later, follow the [iPhone setup and two-device test](ios/README.md#two-device-acceptance-test). Transfer is a manual Nostr backup and restore with one writer.
 
-The next Android test is to decrypt the bundled sample in current Chrome on a physical phone. FileKey's reference code passed the cross-device check. Live browser handoff and direct Google Password Manager transfer remain unverified.
+The next Android test is to decrypt the bundled sample in Brave Stable on a physical phone. FileKey's reference code passed the cross-device check. Live browser handoff and direct Google Password Manager transfer remain unverified.
 
 ## Try the same passkey on Android
 
-1. Install the signed APK on a 64-bit Android 14 or newer phone with a screen lock and Chrome Stable. Select **Try the FileKey demo**, then **Check demo passkey**. Confirm with your phone. The check compares the PRF fingerprint with the one used for the sample.
+1. Install the signed APK on a 64-bit Android 14 or newer phone with a screen lock and Brave Stable or Chrome Stable. Select **Try the FileKey demo**, then **Check demo passkey**. Confirm with your phone. The check compares the PRF fingerprint with the one used for the sample.
 2. Tap **Save encrypted sample** and save `demo.txt.filekey`. Tap **Enable in Android settings** and enable Passkey Manager as a credential provider. On some devices this is under Passwords, passkeys and accounts. Leave other providers installed.
-3. Tap **Open FileKey in Chrome**. If asked, unlock an existing passkey. Choose Passkey Manager, approve the public demo request and verify with your screen lock. Select the encrypted sample in FileKey and decrypt it. The expected text includes “The same passkey opened this file.”
+3. Tap **Open FileKey in Brave** or **Open FileKey in Chrome**. If asked, unlock an existing passkey. Choose Passkey Manager, approve the public demo request and verify with your screen lock. Select the encrypted sample in FileKey and decrypt it. The expected text includes “The same passkey opened this file.”
 4. Tap **Exit demo** in Passkey Manager before creating your own test vault. The demo blocks creating credentials, importing, backup, and access outside the exact FileKey origin. A website could still use the demo PRF to encrypt other files, so only open the public sample in this mode.
 
-If the app check passes but the website fails, first check the selected credential provider and Chrome version. The app check tests the bundled PRF calculation. Live website integration also needs Android's credential picker and Chrome to transport WebAuthn PRF. Disable the test provider after testing.
+If the app check passes but the website fails, first check the selected credential provider and browser version. The app check tests the bundled PRF calculation. Live website integration also needs Android's credential picker and the browser to transport WebAuthn PRF. Disable the test provider after testing.
+
+## Brave on RestlessOS
+
+Install the APK as an update in the same profile as Brave Stable. The provider uses Android 14+ system APIs and needs no Chrome installation or Google libraries. It verifies the stable browser package and release certificate against the [Google privileged browser list](https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json) before accepting an HTTPS origin. Brave Beta, Nightly, unofficial builds and other browser packages are excluded.
+
+The Android picker was exercised on stock AOSP with a synthetic app. Brave on RestlessOS remains a physical-device test. The provider cannot force a browser to send a WebAuthn request to the Android system or to forward PRF. The signing check happens after selection. A failure before the picker requires a separate routing check.
 
 ## If FileKey Create fails before a picker appears
 
-- Version 0.1.1 is an in-place test update to the published 0.1 APK. Keep your existing app data. Never uninstall an app holding your only vault.
+- Version 0.1.2 accepts Brave Stable and is an in-place update for 0.1 and 0.1.1. Keep your existing app data. Never uninstall an app holding your only vault.
 - If the home screen says **FileKey demo**, choose **Unlock** on FileKey to use the public sample. To create a new passkey, tap **Exit demo → Create test vault**. If you want to recover an existing backup, use **Restore from Nostr** instead. Android gets a save option only once a private vault exists.
-- From **Vault locked**, check the provider in Android settings. Use current Chrome Stable. In **Check Chrome handoff**, tap **Start**, try creating a disposable passkey in FileKey, then switch back to the manager within two minutes. Only the last creation stage is kept in memory. A process restart clears the check. Keep other apps idle so an unrelated save request cannot affect the result.
-- If no request arrived, check whether Chrome shows **Settings → Autofill services → Autofill using another service**. [Chrome’s setting](https://support.google.com/chrome/answer/142893?hl=en&co=GENIE.Platform%3DAndroid) varies by version and may also affect other autofill data. Restart Chrome if you changed it. A browser or system routing failure may prevent the provider from opening. If the provider offered an entry, check for other save options in the Android sheet.
-- Share only the diagnostic sentence, phone model, Android version, Chrome version and exact FileKey error. Never share recovery keys, account names, or vault files.
+- From **Vault locked**, check the provider in Android settings. In **Check browser handoff**, tap **Brave** for Brave Stable or **Chrome** for Chrome Stable, try creating a disposable passkey in FileKey, then switch back to the manager within two minutes. Only the last creation stage is kept in memory. A process restart clears the check. Keep other apps idle so an unrelated save request cannot affect the result.
+- If no request arrived, verify the browser and provider are installed in the same Android profile, check the preferred provider and the browser’s autofill settings. Browser support varies by version, OS and availability of Play services. A browser or system routing failure may prevent the provider from opening. If the provider offered an entry, check for other save options in the Android sheet.
+- Share only the diagnostic sentence, phone model, Android version, browser version and exact FileKey error. Never share recovery keys, account names, or vault files.
 
 ## Try a fresh vault and Nostr recovery
 
-- On device A, create a test vault, verify your screen lock, enable the provider and save a throwaway FileKey passkey using Chrome. Encrypt a disposable file. Confirm you can reopen it. Reopen the manager and unlock the vault.
+- On device A, create a test vault, verify your screen lock, enable the provider and save a throwaway FileKey passkey using Brave Stable or Chrome Stable. Encrypt a disposable file. Confirm you can reopen it. Reopen the manager and unlock the vault.
 - Write down the **43-character recovery key** exactly, including case. Treat it as a master secret. Anyone with it can both decrypt the PKV and sign as the backup identity. The Nostr public key cannot restore a vault.
 - Tap **Back up to Nostr**. Enter the complete address of a WSS relay you choose that accepts NIP-78 kind 30078 without authentication. Publication is explicit. Anyone with access to the event can copy the ciphertext and see the public key, size and timestamp. The relay sees the network address. Retention and deletion are outside the app's control.
 - On a fresh installation on device B, choose **Restore from Nostr** and enter the relay and recovery key. The application checks the signature and authenticates the vault locally. Enable the provider on B and try opening the file in FileKey. Keep device A until you verify B.
@@ -43,7 +49,7 @@ Direct Google Password Manager import requires the [Android transfer APIs](https
 
 ## Security boundaries
 
-- The Android app calls a packaged, single-operation Go executable through private pipes. Android validates the signer of the caller through framework-supplied signing information. The provider supports a pinned Google Chrome Stable signer, exact-host HTTPS origins, discoverable ES256 passkeys and verified-user PRF. The system may show a generic picker entry even if there are no matching accounts. Each operation requires phone verification.
+- The Android app calls a packaged, single-operation Go executable through private pipes. Android validates the signer of the caller through framework-supplied signing information. The provider supports pinned Brave Stable and Chrome Stable package and signer pairs, exact-host HTTPS origins, discoverable ES256 passkeys and verified-user PRF. The system may show a generic picker entry even if there are no matching accounts. Each operation requires phone verification.
 - Creating a vault generates a local software WebAuthn credential for a reserved internal RP. It stays outside the website vault. This root is local to the app and cannot be selected by websites. Android Keystore wraps its record with a user-authenticated AES key. Android can reuse hardware authorization for 90 seconds. The app separately asks for user verification. Removing the screen lock or losing app data can invalidate the device key.
 - A fixed root PRF result is the recovery secret. A restored installation wraps that secret under its own device key. Separate HKDF-SHA256 contexts derive the AES-256-GCM snapshot key with fresh salt and the Nostr secp256k1 identity. The Nostr backup contains only the sealed PKV. App-private data also includes a wrapped local unlock record. Signing credentials and their PRF seeds are portable software keys, exposed in process memory while in use. Managed runtimes cannot ensure all copies are erased.
 - The prototype implements BIP-340 with variable-time Go math/big because the standard library lacks secp256k1. It is vulnerable to timing side channels. Never use this signer for production, funds or a pre-existing identity. The independent code review and automated tests do not constitute a professional security audit.

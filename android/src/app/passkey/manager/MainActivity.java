@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
         stack.setPadding(px(24),px(28),px(24),px(32));scroll.addView(stack);
         ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_key);
         stack.addView(mark,px(51),px(51));
-        TextView tag=text("PASSKEY MANAGER     /     0.1.1",12,PINE,18);tag.setLetterSpacing(.11f);tag.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView tag=text("PASSKEY MANAGER     /     0.1.2",12,PINE,18);tag.setLetterSpacing(.11f);tag.setTypeface(Typeface.DEFAULT_BOLD);
         TextView h=text(title,32,INK,12);h.setTypeface(Typeface.DEFAULT_BOLD);h.setLetterSpacing(-.035f);
         text(body,16,SUB,8).setPadding(0,0,0,px(12));
         setContentView(scroll);
@@ -77,7 +77,7 @@ public final class MainActivity extends Activity {
             settings();openSite();
             button("Exit demo",false,()->{try{Bridge.setDemo(this,false);home();}catch(Exception e){error(e);}});
         }else if(!Bridge.exists(this)){
-            page("Your passkeys","To save new passkeys in Chrome, create or restore a test vault first. The public demo is read-only.");
+            page("Your passkeys","To save new passkeys, create or restore a test vault first. The public demo is read-only.");
             button("Try the FileKey demo",true,()->{try{Bridge.setDemo(this,true);home();}catch(Exception e){error(e);}});
             button("Create test vault",false,()->verified(()->Bridge.call(this,op("init")),r->{
                 home();notice("Vault created","Save your recovery key before backing up to Nostr. This new vault has its own identity.");}));
@@ -94,12 +94,13 @@ public final class MainActivity extends Activity {
         catch(Exception ex){startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));}
     });}
     private void handoff(){
-        button("Check Chrome handoff",false,()->{
+        button("Check browser handoff",false,()->{
             String status=Handoff.enabled(this);
             sensitive=new AlertDialog.Builder(this).setTitle("Check passkey creation")
-                .setMessage(status+"\n\nTap Start, try Create in FileKey, then switch back to this app within two minutes. The app remembers only the last create step in memory, with no account or site data. A process restart clears the check.")
+                .setMessage(status+"\n\nChoose a browser, try Create in FileKey, then switch back to this app within two minutes. The app remembers only the last create step in memory, with no account or site data. A process restart clears the check.")
                 .setNegativeButton("Cancel",null)
-                .setPositiveButton("Start",(d,i)->{Handoff.start();launchChrome();}).create();
+                .setNeutralButton("Brave",(d,i)->launch(BrowserTrust.BRAVE,true))
+                .setPositiveButton("Chrome",(d,i)->launch(BrowserTrust.CHROME,true)).create();
             sensitive.show();
         });
     }
@@ -108,10 +109,19 @@ public final class MainActivity extends Activity {
         String result=Handoff.result();
         if(result!=null)notice("Passkey creation check",result);
     }
-    private void openSite(){button("Open FileKey in Chrome",false,this::launchChrome);}
-    private void launchChrome(){
-        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://filekey.app/web/")).setPackage("com.android.chrome"));}
-        catch(Exception ex){notice("Chrome required","Open filekey.app/web/ in Chrome Stable on Android 14 or newer.");}
+    private void openSite(){
+        button("Open FileKey in Brave",false,()->launch(BrowserTrust.BRAVE,false));
+        button("Open FileKey in Chrome",false,()->launch(BrowserTrust.CHROME,false));
+    }
+    private void launch(String browser,boolean check){
+        try{
+            Intent site=new Intent(Intent.ACTION_VIEW,Uri.parse("https://filekey.app/web/")).setPackage(browser);
+            if(check)Handoff.start();
+            startActivity(site);
+        }catch(Exception ex){
+            if(check)Handoff.result();
+            notice("Browser unavailable","Install the stable version of the selected browser or try the other option.");
+        }
     }
     private void list(JSONObject res){
         JSONArray a=res.optJSONArray("entries");
@@ -142,7 +152,7 @@ public final class MainActivity extends Activity {
                 try(java.io.OutputStream out=getContentResolver().openOutputStream(output,"w")){
                     out.write(Bridge.read(getAssets().open("demo.txt.filekey"),8192));
                 }catch(Exception e){runOnUiThread(()->error(e));return;}
-                runOnUiThread(()->notice("Sample saved","Open FileKey in Chrome, select demo.txt.filekey and choose the public demo passkey."));
+                runOnUiThread(()->notice("Sample saved","Open FileKey in Brave or Chrome, select demo.txt.filekey and choose the public demo passkey."));
             }).start();
         }
         if(req==7&&result==RESULT_OK&&data!=null&&data.getData()!=null){
@@ -177,7 +187,7 @@ public final class MainActivity extends Activity {
     }
     private static JSONObject op(String name)throws Exception{return new JSONObject().put("op",name);}
     private interface Job{JSONObject run()throws Exception;}
-    private void verified(Job job){verified(job,r->{home();notice("Demo verified","The FileKey PRF matches the one used to encrypt the sample. Enable the provider, then open FileKey in Chrome.");});}
+    private void verified(Job job){verified(job,r->{home();notice("Demo verified","The FileKey PRF matches the one used to encrypt the sample. Enable the provider, then open FileKey in Brave or Chrome.");});}
     private void verified(Job job,Consumer<JSONObject> done){
         Unlock.verify(this,()->{
             int session=++generation;

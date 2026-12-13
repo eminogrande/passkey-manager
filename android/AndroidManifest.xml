@@ -1,8 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.passkey.manager" android:versionCode="2" android:versionName="0.1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.passkey.manager" android:versionCode="3" android:versionName="0.1.2">
 <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
 <uses-permission android:name="android.permission.INTERNET"/>
-<queries><package android:name="com.android.chrome"/></queries>
+<queries><package android:name="com.brave.browser"/><package android:name="com.android.chrome"/></queries>
 <application android:theme="@style/App" android:icon="@drawable/ic_key" android:label="Passkey Manager" android:extractNativeLibs="true" android:allowBackup="false" android:usesCleartextTraffic="false" android:fullBackupContent="false">
 <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

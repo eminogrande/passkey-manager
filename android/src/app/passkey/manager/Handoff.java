@@ -8,10 +8,10 @@ import android.os.SystemClock;
 /** An opt-in two-minute check. Only a stage is retained, only in this process. */
 final class Handoff {
     enum Stage {
-        WAITING("No create request reached this provider yet. If you already tried, check Android’s preferred service and Chrome’s Autofill settings."),
+        WAITING("No create request reached this provider yet. If you already tried, check Android’s preferred service and your browser’s passkey settings."),
         OFFERED("Android asked for a provider. We offered a save entry. Android has not opened it yet."),
         OPENED("Android opened our save entry. Waiting for approval."),
-        REJECTED("Android opened our entry, but the caller or website request could not be verified. Use Chrome Stable."),
+        REJECTED("Android opened our entry, but the caller or website request could not be verified. Use Brave Stable or Chrome Stable."),
         NO_PRF("The FileKey request reached us without PRF. That passkey could not decrypt files."),
         VERIFIED("Phone verification passed. Waiting for the vault."),
         FAILED("The request reached the vault but saving failed. Open Passkey Manager and unlock the vault."),

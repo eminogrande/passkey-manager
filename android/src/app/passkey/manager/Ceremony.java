@@ -27,10 +27,6 @@ import org.json.JSONObject;
 
 /** Receives only system picker callbacks through explicit provider pending intents. */
 public final class Ceremony extends Activity {
-    // https://www.gstatic.com/gpm-passkeys-privileged-apps/apps.json
-    // Stable Chrome release certificate only. No debug builds or package-only trust.
-    private static final String CHROME =
-            "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83";
     private static final int URL64 = Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING;
     private boolean create, wasDemo;
     private AlertDialog current;
@@ -50,7 +46,7 @@ public final class Ceremony extends Activity {
                 JSONObject extensions = request.getJSONObject("options").optJSONObject("extensions");
                 if ("filekey.app".equals(rp) && (extensions == null || extensions.optJSONObject("prf") == null)) {
                     Handoff.mark(Handoff.Stage.NO_PRF);
-                    fail("FileKey needs PRF for encryption. Chrome did not send it. No passkey was saved.");
+                    fail("FileKey needs PRF for encryption. The browser did not send it. No passkey was saved.");
                     return;
                 }
             }
@@ -84,7 +80,7 @@ public final class Ceremony extends Activity {
             secureShow(dialog);
         } catch (Exception e) {
             if (create) Handoff.mark(Handoff.Stage.REJECTED);
-            fail("Use the stable Chrome app on an HTTPS site with a matching passkey domain.");
+            fail("Use Brave Stable or Chrome Stable on an HTTPS site with a matching passkey domain.");
         }
     }
 
@@ -126,12 +122,11 @@ public final class Ceremony extends Activity {
                 return "https://filekey.app";
             }
         }
-        if (!"com.android.chrome".equals(caller.getPackageName())) throw new SecurityException();
         for (Signature s : info.getSigningCertificateHistory()) {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(s.toByteArray());
             StringBuilder hex = new StringBuilder();
             for (byte b : bytes) hex.append(Integer.toHexString(256 | (b & 255)), 1, 3);
-            if (CHROME.contentEquals(hex)) return caller.getOrigin();
+            if (BrowserTrust.accepts(caller.getPackageName(), hex.toString())) return caller.getOrigin();
         }
         throw new SecurityException();
     }
