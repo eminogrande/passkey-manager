@@ -182,13 +182,13 @@ private struct VaultWindow: View {
             }
         }
         #if SIGNED_EXCHANGE
-        .onContinueUserActivity("ASCredentialExchangeActivity") { activity in
+        .onContinueUserActivity(ASCredentialExchangeActivity) { activity in
             guard !busy, !scanning, !confirmImport else { return }
             guard Store.exists else {
                 fail("Restore the Android test vault first. Then restart the export in Passwords.")
                 return
             }
-            guard let id = activity.userInfo?["ASCredentialImportToken"] as? UUID else {
+            guard let id = activity.userInfo?[ASCredentialImportToken] as? UUID else {
                 fail("Invalid transfer. Restart the export in Passwords.")
                 return
             }

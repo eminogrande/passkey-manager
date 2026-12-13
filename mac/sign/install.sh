@@ -24,11 +24,10 @@ arch=$(uname -m)
 out="$PWD/build/mac-sign"
 mkdir -p "$out/AppIcon.iconset"
 plutil -replace LSMinimumSystemVersion -string 26.0 -o "$out/Info.plist" -- mac/Info.plist
-plutil -insert NSUserActivityTypes -json '["ASCredentialExchangeActivityType","ASCredentialExchangeActivity"]' "$out/Info.plist"
-if [[ "$1" == --check ]]; then
-  sdk="$(xcrun --sdk macosx --show-sdk-path)/System/Library/Frameworks/AuthenticationServices.framework"
-  grep -E 'ASCredentialExchangeActivity|ASCredentialImportToken|credentialExchangeActivity|credentialImportToken|class ASCredentialImportManager|func importCredentials' "$sdk"/Modules/*/*.swiftinterface "$sdk"/Headers/*.h | head -35 || true
-fi
+activity=$(xcrun --sdk macosx swift -target "$arch-apple-macosx26.0" -e 'import AuthenticationServices; print(ASCredentialExchangeActivity)')
+[[ -n "$activity" ]]
+plutil -insert NSUserActivityTypes -json '[]' "$out/Info.plist"
+plutil -insert NSUserActivityTypes.0 -string "$activity" "$out/Info.plist"
 icon=ios/App/Assets.xcassets/AppIcon.appiconset/Icon.png
 for n in 16 32 128 256 512; do
   name="$out/AppIcon.iconset/icon_${n}x${n}"
