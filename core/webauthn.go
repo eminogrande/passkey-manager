@@ -40,8 +40,8 @@ type options struct {
 
 var errRequest = errors.New("invalid WebAuthn request")
 
-// Exact host matching deliberately excludes parent domains, IP literals,
-// related origins and native app origins. Chrome must validate registrability.
+// IP literals and native app origins are unsupported. The browser also
+// validates registrability before forwarding a request.
 func validRP(rp string) bool {
 	if len(rp) > 253 || !strings.Contains(rp, ".") {
 		return false
@@ -83,8 +83,11 @@ func parse(raw, origin string, create bool) (*options, error) {
 	if o.RPID == "" {
 		o.RPID = u.Hostname()
 	}
-	if o.RPID != u.Hostname() {
-		return nil, errors.New("RP ID must exactly match the origin host")
+	// Retain the browser's original origin and client data hash. Only this
+	// reviewed origin may claim a different (parent) RP ID. Never suffix-match.
+	nuri := strings.TrimSuffix(origin, "/") == "https://app.nuri.com" && o.RPID == "nuri.com"
+	if o.RPID != u.Hostname() && !nuri {
+		return nil, errors.New("RP ID is not approved for this origin")
 	}
 
 	if p := o.Extensions.PRF; p != nil && p.EvalByCredential != nil {

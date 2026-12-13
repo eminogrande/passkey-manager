@@ -311,10 +311,10 @@ private struct ManagerScreen: View {
         case .locked:
             heading("Vault locked", "Verify with this device to view passkeys and manage your backup.")
             primary("Unlock vault", "lock.open") { run(.list) }
-            group { enableProvider; Divider(); openFileKey }
+            browserSites
             testWarning
         case .vault:
-            heading("Passkeys", accounts.isEmpty ? "Enable Passkey Manager in Settings, then create your first test passkey in FileKey." : "Back up after each change. This test vault locks after one minute.")
+            heading("Passkeys", accounts.isEmpty ? "Enable Passkey Manager in Settings, then create a disposable passkey in your browser." : "Back up after each change. This test vault locks after one minute.")
             if !accounts.isEmpty {
                 LazyVStack(spacing: 10) {
                     ForEach(accounts) { account in
@@ -329,7 +329,8 @@ private struct ManagerScreen: View {
                         }
                     }
                 }
-            } else { group { enableProvider; Divider(); openFileKey } }
+            }
+            browserSites
             primary("Back up to Nostr", "arrow.up.circle") { navigate(.backup) }
             group {
                 action("Nostr public key", "person.crop.circle") { run(.identity) }
@@ -403,6 +404,18 @@ private struct ManagerScreen: View {
     private var enableProvider: some View {
         action("Open AutoFill settings", "gearshape") {
             ASSettingsHelper.openCredentialProviderAppSettings(completionHandler: nil)
+        }
+    }
+
+    private var browserSites: some View {
+        group {
+            enableProvider
+            Divider()
+            openFileKey
+            Divider()
+            Link(destination: URL(string: "https://app.nuri.com/")!) {
+                row("Open Nuri · Empty test wallet only", "safari")
+            }
         }
     }
 

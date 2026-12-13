@@ -282,8 +282,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
               rp.range(of: "^[a-z0-9.-]+$", options: .regularExpression) != nil else {
             cancel(.failed); return
         }
-        if rp == "filekey.app" && !prf {
-            problem("FileKey needs passkey encryption support. The system did not send a PRF request.")
+        if !prf && (rp == "filekey.app" || (rp == "nuri.com" && account != nil)) {
+            problem("Passkey encryption support is required here. The system did not send a PRF request.")
             return
         }
         guard !demo || (account == nil && rp == "filekey.app" && prf) else {
@@ -292,7 +292,11 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         }
         page(account == nil ? "Use a passkey?" : "Save a passkey?")
         text(rp, .title2)
-        if !demo { text("Test build. Use disposable accounts and files only.", .headline, .systemRed) }
+        if rp == "nuri.com" {
+            text("Experimental provider. Use an empty test wallet only. Never use it to protect funds.", .headline, .systemRed)
+        } else if !demo {
+            text("Test build. Use disposable accounts and files only.", .headline, .systemRed)
+        }
         if let account = account { text(labelText(account), .headline) }
         if prf { text("This request includes passkey encryption support (PRF).", .body) }
         button(account == nil ? "Verify and choose" : "Verify and save") { [weak self] in
