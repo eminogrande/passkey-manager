@@ -7,9 +7,13 @@ on:
         required: true
         type: string
       digest:
-        description: DMG SHA-256 from the build log
+        description: Selected file SHA-256 from the build log
         required: true
         type: string
+      autofill:
+        description: Publish the unsigned AutoFill ZIP for local signing
+        type: boolean
+        default: false
 permissions: {}
 jobs:
   publish:
@@ -20,10 +24,11 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Verify the selected build and publish only the checked disk image
+      - name: Verify the selected build and publish only the checked file
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          AUTOFILL: ${{ inputs.autofill }}
           RUN_ID: ${{ inputs.run }}
           DIGEST: ${{ inputs.digest }}
         run: |
@@ -33,6 +38,17 @@ jobs:
           commit=$(jq -er 'select(.head_repository.full_name == env.GH_REPO and .path == ".github/workflows/mac.yml" and .conclusion == "success") | .head_sha' <<<"$run")
           [[ "$commit" =~ ^[a-f0-9]{40}$ ]]
           [[ $(gh api "repos/$GH_REPO/compare/$commit...$GITHUB_SHA" --jq .merge_base_commit.sha) == "$commit" ]]
+          if [[ "$AUTOFILL" == true ]]; then
+            gh run download "$RUN_ID" --name Mac-AutoFill-unsigned
+            [[ -f Mac-AutoFill-unsigned.zip && ! -L Mac-AutoFill-unsigned.zip ]]
+            printf '%s  Mac-AutoFill-unsigned.zip\n' "$DIGEST" > checksums.txt
+            sha256sum -c checksums.txt
+            gh release create "mac-autofill-$RUN_ID" --prerelease --target "$commit" \
+              --title "Mac AutoFill · Apple silicon development build" \
+              --notes "Unsigned macOS 26+ app and native passkey provider. Test data only. Use the [Terminal installer](https://github.com/$GH_REPO/blob/main/mac/sign/README.md) to verify and sign with your Apple Development identity and two profiles. No local Xcode needed. Live Safari and provisioned device testing still pending. SHA-256 $DIGEST" \
+              Mac-AutoFill-unsigned.zip checksums.txt
+            exit 0
+          fi
           gh run download "$RUN_ID" --name PasskeyManager-mac
           [[ -f PasskeyManager.dmg && ! -L PasskeyManager.dmg ]]
           printf '%s  PasskeyManager.dmg\n' "$DIGEST" > checksums.txt
