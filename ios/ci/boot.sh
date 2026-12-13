@@ -1,12 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 # Start migration on a fresh iPhone while the app compiles. Prefer the
-# oldest supported runtime installed on this hosted macOS 26 image.
+# oldest supported runtime installed on this hosted Mac image.
 read -r device runtime < <(xcrun simctl list devices available -j | python3 -c '
 import json,sys
 all_devices=json.load(sys.stdin)["devices"]
 for runtime in sorted(all_devices):
-    if ".iOS-" not in runtime: continue
+    if ".iOS-" not in runtime or int(runtime.split(".iOS-")[1].split("-")[0]) < 18: continue
     for device in all_devices[runtime]:
         if "iPhone" in device["name"] and "deviceTypeIdentifier" in device:
             print(device["deviceTypeIdentifier"],runtime)

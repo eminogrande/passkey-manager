@@ -19,8 +19,25 @@ env:
   GOPROXY: 'off'
   GOWORK: 'off'
 jobs:
-  simulator:
+  device:
     runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact public commit without credentials
+        run: |
+          git init -q
+          git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./ios/ci/go.sh
+      - name: Check the iPhone release build without signing
+        run: |
+          ./ios/ci/build.sh iphoneos go
+          ./ios/ci/build.sh iphoneos app
+  simulator:
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 25
     steps:
       - name: Check out the exact public commit without credentials
@@ -30,25 +47,21 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           ./ios/ci/go.sh
-      - name: Start a fresh iPhone simulator
-        run: ./ios/ci/boot.sh
       - name: Test the shared engine
         run: |
           go version
           go test ./...
       - name: Compile Go for the simulator
         run: ./ios/ci/build.sh iphonesimulator go
+      - name: Start a fresh iPhone simulator
+        run: ./ios/ci/boot.sh
       - name: Build the app and extension on the simulator
         run: ./ios/ci/build.sh iphonesimulator app
       - name: Restore the Android snapshot and check the FileKey PRF
         run: ./ios/ci/simulator.sh
-      - name: Check the iPhone release build without signing
-        run: |
-          ./ios/ci/build.sh iphoneos go
-          ./ios/ci/build.sh iphoneos app
   upload:
     if: github.event_name == 'workflow_dispatch' && inputs.testflight && github.ref == 'refs/heads/main'
-    needs: simulator
+    needs: [simulator, device]
     runs-on: macos-26
     environment: testflight
     timeout-minutes: 35

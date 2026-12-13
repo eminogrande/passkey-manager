@@ -21,7 +21,14 @@ case "${1:-}" in
   *) fail 'Usage: ./ios/pm ids | signing | configure | test | flight | status' ;;
 esac
 : "${PM_KEYS:?Set PM_KEYS to a private absolute directory outside the checkout}"
-: "${ASC_KEY_ID:?}" "${ASC_ISSUER:?}"
+: "${ASC_ISSUER:?}"
+if [[ "$1" == configure ]]; then
+  : "${ASC_UPLOAD_KEY_ID:?Set the separate Developer-role upload key ID}"
+  [[ "$ASC_UPLOAD_KEY_ID" != "${ASC_KEY_ID:-}" ]] || fail "Keep the local provisioning key out of GitHub. Use a different upload key."
+  export ASC_KEY_ID=$ASC_UPLOAD_KEY_ID
+else
+  : "${ASC_KEY_ID:?Set the local provisioning key ID}"
+fi
 export PM_BUNDLE=${PM_BUNDLE:-app.eminogrande.passkeymanager}
 [[ "$PM_KEYS" == /* && -d "$PM_KEYS" ]] || fail "Missing private directory."
 PM_KEYS=$(cd "$PM_KEYS" && pwd -P)
@@ -41,10 +48,9 @@ done
 openssl pkey -in "$key" -check -noout >/dev/null
 openssl pkcs12 -in distribution.p12 -passin file:password.txt -noout -legacy
 envpath="repos/$repo/environments/testflight"
-if ! gh api "$envpath" --silent 2>/dev/null; then
-  # Only create when we can positively determine that it is absent.
-  found=$(gh api --paginate "repos/$repo/environments" --jq '.environments[]|select(.name=="testflight")|.name')
-  [[ -z "$found" ]] || fail 'Cannot read the existing testflight environment.'
+# Only create after listing every page. Never PUT over an existing policy.
+found=$(gh api --paginate "repos/$repo/environments" --jq '.environments[]|select((.name|ascii_downcase)=="testflight")|.name')
+if [[ -z "$found" ]]; then
   gh api -X PUT "$envpath" --silent --input - <<'JSON'
 {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 JSON

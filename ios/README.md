@@ -55,8 +55,8 @@ The helper supports interrupted runs with the same directory. Keep an encrypted 
 5. Create a **separate Developer-role team API key** for uploads on the same team. Keep the Admin key local. Store the upload .p8 using its own Key ID, then configure GitHub and launch the first upload.
 
 ```sh
-export ASC_KEY_ID='YOUR_UPLOAD_KEY_ID'
-mv "$HOME/Downloads/AuthKey_${ASC_KEY_ID}.p8" "$PM_KEYS/"
+export ASC_UPLOAD_KEY_ID='YOUR_UPLOAD_KEY_ID'
+mv "$HOME/Downloads/AuthKey_${ASC_UPLOAD_KEY_ID}.p8" "$PM_KEYS/"
 ./ios/pm configure
 ./ios/pm flight
 ./ios/pm status

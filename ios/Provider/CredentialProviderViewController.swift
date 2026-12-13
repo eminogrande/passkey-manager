@@ -60,6 +60,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        NotificationCenter.default.addObserver(self, selector: #selector(hostBackgrounded),
+            name: .NSExtensionHostDidEnterBackground, object: nil)
         view.backgroundColor = .systemGroupedBackground
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -116,7 +118,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         button("Cancel", primary: false) { [weak self] in self?.cancel(.userCanceled) }
     }
 
+    @objc private func hostBackgrounded() {
+        cancel(.userCanceled)
+    }
+
     private func close() {
+        for subview in stack.arrangedSubviews { subview.removeFromSuperview() }
         finished = true
         context?.invalidate()
         context = nil
@@ -285,6 +292,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         }
         page(account == nil ? "Use a passkey?" : "Save a passkey?")
         text(rp, .title2)
+        if !demo { text("Test build. Use disposable accounts and files only.", .headline, .systemRed) }
         if let account = account { text(labelText(account), .headline) }
         if prf { text("This request includes passkey encryption support (PRF).", .body) }
         button(account == nil ? "Verify and choose" : "Verify and save") { [weak self] in
@@ -301,6 +309,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                     guard let self = self, !self.finished, self.context === auth else { return }
                     guard ok else { self.cancel(.userCanceled); return }
                     self.verifiedAt = ProcessInfo.processInfo.systemUptime
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self, weak auth] in
+                        guard let self, let auth, self.context === auth else { return }
+                        self.cancel(.userCanceled)
+                    }
                     approved()
                 }
             }
@@ -335,6 +347,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, !self.finished, self.context === auth else { return }
                 do {
+                    guard ProcessInfo.processInfo.systemUptime - self.verifiedAt < 60 else {
+                        self.cancel(.userCanceled)
+                        return
+                    }
                     try then(result.get())
                 } catch Engine.Failure.excluded {
                     self.cancel(.matchedExcludedCredential)
