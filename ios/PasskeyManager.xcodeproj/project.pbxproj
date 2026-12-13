@@ -20,7 +20,7 @@
 				PM_BUNDLE = "app.eminogrande.passkeymanager";
 				PM_GO_DIR = "$(SRCROOT)/../build/ios/$(PLATFORM_NAME)";
 				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(PM_GO_DIR)", );
-				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
+				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-lresolv", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
 				SWIFT_OBJC_BRIDGING_HEADER = "Shared/Bridge.h";
 				CODE_SIGN_ENTITLEMENTS = "Shared/PasskeyManager.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -44,7 +44,7 @@
 				PM_BUNDLE = "app.eminogrande.passkeymanager";
 				PM_GO_DIR = "$(SRCROOT)/../build/ios/$(PLATFORM_NAME)";
 				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(PM_GO_DIR)", );
-				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
+				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-lresolv", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
 				SWIFT_OBJC_BRIDGING_HEADER = "Shared/Bridge.h";
 				CODE_SIGN_ENTITLEMENTS = "Shared/PasskeyManager.entitlements";
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;

@@ -29,6 +29,7 @@ jobs:
           git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./ios/ci/go.sh
       - name: Test the shared engine
         run: |
           go version
@@ -48,6 +49,7 @@ jobs:
           git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./ios/ci/go.sh
       - name: Sign and send to App Store Connect
         env:
           PM_TEAM: ${{ vars.PM_TEAM }}
