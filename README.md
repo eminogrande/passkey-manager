@@ -1,8 +1,23 @@
 # 🔐 Passkey Manager
 
-Experimental Android and iOS passkey provider. **Use disposable accounts and test files only. Never use this build for funds or your only copy of a file.**
+Experimental Android and iOS passkey provider with a Mac backup viewer. **Use disposable accounts and test files only. Never use this build for funds or your only copy of a file.**
 
 [Android 0.1.6 APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/SHA256SUMS) · [iPhone and TestFlight setup from Mac or Linux](ios/README.md) · [Verification](VERIFICATION.md)
+
+## Mac preview · macOS 14 or later
+
+[Download the universal DMG](https://github.com/eminogrande/passkey-manager/releases/download/mac-49154824538/PasskeyManager.dmg) · [Checksum](https://github.com/eminogrande/passkey-manager/releases/download/mac-49154824538/checksums.txt) · [Build and test log](https://github.com/eminogrande/passkey-manager/actions/runs/49154824538)
+
+For Apple silicon and Intel. Open the DMG and drag the app into Applications. This test build is ad-hoc signed and has no Apple notarization. Verify the checksum before opening. If macOS blocks it, review the app in **System Settings → Privacy & Security**. Do not disable Gatekeeper.
+
+1. On Android, use a disposable vault with a test passkey. Choose **Settings → Auto backup → Back up and enable** using the four default relays. Wait for an acknowledgment.
+2. On Mac, choose **Scan recovery QR**. On Android, unlock **Show recovery key**. Scan directly or enter the 43-character key privately. Do not photograph, share or paste it into chat.
+3. Choose **Restore from Nostr** and approve Mac authentication. Compare the public key and listed accounts. Save one more test passkey on Android, wait for backup and click **Fetch updates** on Mac.
+4. **Export encrypted PKV** saves the current encrypted snapshot. Use a new filename. On a fresh Mac account, use **Open encrypted PKV** with the original recovery key. Store the key separately. A passkey with a PRF badge has PRF data. Only a successful decryption proves that it matches the original.
+
+The Mac receives updates from Android. It never publishes. After restoring, it can import test CXF files into its local vault. It has no Safari AutoFill extension or direct transfer from Apple Passwords. CSV exports do not contain passkeys. The Mac keeps the recovery secret in the login Keychain and encrypted state in Application Support. A new ad-hoc build may prompt for Keychain access. Authentication gates the app's operations. This preview has no independent security audit.
+
+Build locally with Apple command line tools and Go 1.25+ using `./mac/build.sh`. Or from Linux, run `gh workflow run mac.yml -R eminogrande/passkey-manager --ref main` and download **PasskeyManager-mac** from the completed run. The separate **Publish Mac preview** manual workflow checks the chosen run and DMG SHA-256 before making a public prerelease. Ordinary Mac builds need no Apple credentials.
 
 ## Install from Linux
 

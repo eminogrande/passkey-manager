@@ -1,5 +1,11 @@
 # Verification record
 
+## Mac preview
+
+The [macOS 26 build](https://github.com/eminogrande/passkey-manager/actions/runs/49154824538) compiled both architectures, verified the ad-hoc signature, ran the Apple silicon executable with `--self-test` and verified the DMG with `hdiutil`. The test recovered the Android demonstration vault, checked independent wrapping keys, identity and FileKey PRF, and imported a synthetic CXF credential. The [published DMG](https://github.com/eminogrande/passkey-manager/releases/tag/mac-49154824538) was downloaded and SHA-256 matched `e55766aa071027e44420f9a52d892c84455332ce154003a4f260da36eef79fbe`.
+
+A separate Linux exercise used the Mac Swift operations, in-memory storage and Go engine against local TLS relays. A first backup restored one test passkey. A second backup added another. Encrypted export and offline restore retained both PRF entries and the public key. The public demo key and an attempt to overwrite an existing file were rejected. Real camera, login Keychain authorizations, Intel execution, public relay delivery and physical-device pairing still require testing. Swift 5 compilation reported concurrency warnings about camera queue captures. This build does not supply credentials to Safari.
+
 ## Terminal deployment
 
 The [guided setup test](tests/ios-setup.sh) uses generated local keys, real OpenSSL validation and simulated GitHub and provisioning commands. It checks environment restrictions, denied access, stopping before signing or upload, a successful dispatch and rejection of duplicate key material. Run it on Linux with `./tests/ios-setup.sh`. Apple API interactions in the Go tests use fixtures. The signing and TestFlight upload steps still require the owner’s real Apple account setup.
