@@ -28,7 +28,36 @@ struct PasskeyManagerApp: App {
 }
 
 private enum Page: Hashable {
-    case loading, start, demo, locked, vault, backup, restore, pull, identity, recovery
+    case loading, start, demo, locked, vault, backup, restore, pull, identity, recovery, keys
+}
+
+// Only the sealed master key and public PRF parameters enter Files.
+private struct KeyFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let key: UnlockKey
+    var name: String { "Vault recovery " + SHA256.hash(data: key.id).prefix(5).map { String(format: "%02x", $0) }.joined() }
+    init(_ key: UnlockKey) { self.key = key }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents, bytes.count <= 4096
+        else { throw AppFailure.invalidFile }
+        key = try JSONDecoder().decode(UnlockKey.self, from: bytes)
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: try JSONEncoder().encode(key))
+    }
+}
+
+private func readKey(_ url: URL, domain: String) throws -> UnlockKey {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    guard url.isFileURL, try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+    else { throw AppFailure.invalidFile }
+    let file = try FileHandle(forReadingFrom: url)
+    defer { try? file.close() }
+    guard let data = try file.read(upToCount: 4097), data.count <= 4096 else { throw AppFailure.invalidFile }
+    let key = try JSONDecoder().decode(UnlockKey.self, from: data)
+    guard key.domain == domain else { throw AppFailure.invalidFile }
+    return key
 }
 
 private struct Account: Identifiable, Sendable {
@@ -62,13 +91,18 @@ private func web64(_ data: Data) -> String {
         .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "=", with: "")
 }
 
+private func masterBytes(_ key: String) throws -> Data {
+    let base64 = key.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    guard key.utf8.count == 43, let data = Data(base64Encoded: base64 + "="), data.count == 32,
+          web64(data).utf8.elementsEqual(key.utf8) else { throw AppFailure.invalidResult }
+    return data
+}
+
 // A recovery QR carries only the key. Relay selection stays with the user.
 private func recoveryQR(_ payload: String) -> String? {
     guard payload.utf8.count == 47, payload.hasPrefix("PM1:") else { return nil }
     let key = String(payload.dropFirst(4))
-    let base64 = key.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-    guard let bytes = Data(base64Encoded: base64 + "="), bytes.count == 32,
-          web64(bytes).utf8.elementsEqual(key.utf8) else { return nil }
+    guard (try? masterBytes(key)) != nil else { return nil }
     return key
 }
 
@@ -87,9 +121,17 @@ private func runSmoke() throws {
         else { throw AppFailure.sampleMismatch }
         return try Data(contentsOf: url)
     }
-    let root = String(decoding: try asset("key", "txt"), as: UTF8.self)
+    let original = String(decoding: try asset("key", "txt"), as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)
-    guard recoveryQR("PM1:" + root) == root, recoveryQR(root) == nil,
+    let prf = Data(repeating: 0x51, count: 32)
+    let wrap = try UnlockKey(master: masterBytes(original), domain: "vault.example.org",
+                             id: Data([1]), salt: Data(repeating: 0x72, count: 32), prf: prf)
+    let url = directory.appendingPathComponent("pm-test.json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try JSONEncoder().encode(wrap).write(to: url, options: .atomic)
+    guard (try? readKey(url, domain: "different.example.org")) == nil else { throw AppFailure.sampleMismatch }
+    let root = web64(try readKey(url, domain: wrap.domain).open(prf: prf))
+    guard root == original, recoveryQR("PM1:" + root) == root, recoveryQR(root) == nil,
           recoveryQR("PM1:" + root + "?relay=other") == nil else { throw AppFailure.sampleMismatch }
     var blob = web64(try asset("demo", "pkv"))
     #if targetEnvironment(simulator)
@@ -299,6 +341,9 @@ private struct ManagerScreen: View {
     @State private var session = UUID()
     @State private var choosing = false
     @State private var confirmImport = false
+    @State private var keyFile: KeyFile?
+    @State private var exporting = false
+    private let domain = Bundle.main.object(forInfoDictionaryKey: "PMUnlockDomain") as? String ?? ""
 
     private let pine = Color(red: 0.03, green: 0.34, blue: 0.28)
     private var accent: Color { scheme == .dark ? .mint : pine }
@@ -339,7 +384,7 @@ private struct ManagerScreen: View {
             let current = session
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             guard current == session, context == nil else { return }
-            if [.vault, .backup, .pull, .identity, .recovery].contains(page) { lock() }
+            if [.vault, .backup, .pull, .identity, .recovery, .keys].contains(page) { lock() }
             if page == .restore { clearRecovery() }
         }
         .sheet(isPresented: $scanning) {
@@ -367,7 +412,16 @@ private struct ManagerScreen: View {
             Text("The JSON file contains private keys in plain text. Sign-in-only entries cannot unlock previously encrypted files. Use test data only.")
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { selection in
-            if case let .success(url) = selection, page == .vault { run(.importFile(url)) }
+            guard case let .success(url) = selection else { return }
+            if page == .vault { run(.importFile(url)) }
+            else if page == .keys || page == .restore { useKey(url) }
+        }
+        .fileExporter(isPresented: $exporting, document: keyFile, contentType: .json,
+                      defaultFilename: keyFile?.name) { result in
+            guard page == .keys, keyFile != nil else { return }
+            keyFile = nil
+            if case .success = result { message = "File saved. Check it with the matching passkey now." }
+            else { failure = "File was not saved. Keep the original recovery key." }
         }
     }
 
@@ -415,11 +469,21 @@ private struct ManagerScreen: View {
             group {
                 action("Nostr public key", "person.crop.circle") { run(.identity) }
                 Divider()
+                if !domain.isEmpty {
+                    action("Recovery passkeys", "person.badge.key") { navigate(.keys) }
+                    Divider()
+                }
                 action("Show recovery key", "key") { run(.recovery) }
                 Divider()
                 action("Import test CXF file", "square.and.arrow.down") { confirmImport = true }
             }
             Button("Lock vault") { lock() }.frame(maxWidth: .infinity, minHeight: 44)
+        case .keys:
+            heading("Recovery passkeys", "Choose Apple Passwords for \(domain). Save the encrypted file in Files. Each new passkey needs its own file.")
+            note("Recovery needs the matching passkey, file and a Nostr backup. Keep your original recovery key offline.", icon: "key")
+            primary("Add recovery passkey", "plus.circle") { useKey(nil) }
+            action("Check a saved file", "checkmark.shield") { choosing = true }
+            Button("Done and lock") { lock() }
         case .identity, .recovery:
             let secret = page == .recovery
             heading(secret ? "Recovery key" : "Nostr public key",
@@ -453,7 +517,7 @@ private struct ManagerScreen: View {
             if restore {
                 group {
                     if scanned {
-                        Label("Recovery key scanned", systemImage: "checkmark.circle")
+                        Label("Recovery key ready", systemImage: "checkmark.circle")
                         Button("Clear key") { clearRecovery() }
                     } else {
                         if DataScannerViewController.isSupported {
@@ -465,6 +529,10 @@ private struct ManagerScreen: View {
                             } label: {
                                 row("Scan recovery QR", "qrcode.viewfinder")
                             }
+                            Divider()
+                        }
+                        if !domain.isEmpty {
+                            action("Use recovery file and passkey", "person.badge.key") { choosing = true }
                             Divider()
                         }
                         SecureField("Recovery key", text: $recovery)
@@ -583,6 +651,8 @@ private struct ManagerScreen: View {
         failure = ""
         restored = false
         confirmImport = false
+        keyFile = nil
+        exporting = false
         choosing = false
     }
 
@@ -591,6 +661,70 @@ private struct ManagerScreen: View {
     private func lock() {
         navigate(.loading)
         run(.status)
+    }
+
+    // A fresh restore never needs a local Keychain root. For add/check,
+    // require device authentication before accessing the current master.
+    private func useKey(_ url: URL?) {
+        guard context == nil, !domain.isEmpty, phase != .background,
+              page == .keys || (page == .restore && url != nil) else { return }
+        let restore = page == .restore
+        let auth = LAContext()
+        let token = UUID()
+        context = auth
+        session = token
+        failure = ""
+        message = ""
+        clearRecovery()
+        Task { @MainActor in
+            defer {
+                auth.invalidate()
+                if session == token { context = nil; session = UUID() }
+            }
+            do {
+                let apple = ApplePasskey(domain: domain)
+                if let url {
+                    let rp = domain
+                    let key = try await Task.detached { try readKey(url, domain: rp) }.value
+                    guard session == token else { return }
+                    let prf = try await apple.read(id: key.id, salt: key.salt)
+                    guard session == token, phase != .background else { return }
+                    let recovered = try key.open(prf: prf)
+                    if restore {
+                        recovery = web64(recovered)
+                        scanned = true
+                        return
+                    }
+                    guard try await currentMaster(auth, token) == recovered, session == token else {
+                        throw AppFailure.invalidResult
+                    }
+                    message = "This passkey and file recover your current master key."
+                } else {
+                    let salt = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+                    let result = try await apple.create(salt: salt)
+                    guard session == token, phase != .background else { return }
+                    let master = try await currentMaster(auth, token)
+                    guard session == token, phase != .background else { return }
+                    let key = try UnlockKey(master: master, domain: domain, id: result.id, salt: salt, prf: result.prf)
+                    guard try key.open(prf: result.prf) == master else { throw AppFailure.invalidResult }
+                    keyFile = KeyFile(key)
+                    exporting = true
+                }
+            } catch {
+                guard session == token else { return }
+                failure = "Could not verify recovery. Choose Apple Passwords and the matching file. Keep your original key."
+            }
+        }
+    }
+
+    private func currentMaster(_ auth: LAContext, _ token: UUID) async throws -> Data {
+        guard try await auth.evaluatePolicy(.deviceOwnerAuthentication,
+                     localizedReason: "Use your vault key for passkey recovery."),
+              session == token, phase != .background else { throw AppFailure.invalidResult }
+        return try await Task.detached {
+            guard case let .recovery(key) = try Command.recovery.perform(auth) else { throw AppFailure.invalidResult }
+            return try masterBytes(key)
+        }.value
     }
 
     private func run(_ command: Command) {

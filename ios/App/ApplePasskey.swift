@@ -32,7 +32,7 @@ final class ApplePasskey: NSObject, ASAuthorizationControllerDelegate,
         // Our own AutoFill extension can recognize this handle and reject circular registration.
         let handle = Data("PM1-unlock:".utf8) + random()
         let request = provider.createCredentialRegistrationRequest(
-            challenge: random(), name: "Vault unlock", userID: handle)
+            challenge: random(), name: "Vault recovery " + handle.suffix(4).map { String(format: "%02x", $0) }.joined(), userID: handle)
         request.userVerificationPreference = .required
         request.prf = .checkForSupport
         let response = try await authorize(request)
