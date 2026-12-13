@@ -1,0 +1,64 @@
+name: iPhone USB preview
+on: workflow_dispatch
+permissions: {}
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.package.outputs.digest }}
+    env:
+      GOPROXY: 'off'
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+    steps:
+      - name: Fetch the requested public source and verify Go
+        run: |
+          git init -q
+          git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./ios/ci/go.sh
+      - name: Build unsigned iPhone app and AutoFill extension
+        id: package
+        run: |
+          ./ios/ci/build.sh iphoneos go
+          ./ios/ci/build.sh iphoneos app
+          app="$RUNNER_TEMP/pm-iphoneos/Derived/Build/Products/Release-iphoneos/PasskeyManager.app"
+          for target in "$app" "$app/PlugIns/PasskeyProvider.appex"; do
+            test ! -e "$target/embedded.mobileprovision"
+            xcrun lipo "$target/$(plutil -extract CFBundleExecutable raw "$target/Info.plist")" -verify_arch arm64
+          done
+          ditto -c -k --keepParent "$app" iPhone-unsigned.zip
+          echo "digest=$(shasum -a 256 iPhone-unsigned.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          shasum -a 256 iPhone-unsigned.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iphone
+          path: iPhone-unsigned.zip
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish the unsigned archive only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          gh run download "$GITHUB_RUN_ID" -n iphone
+          test ! -L iPhone-unsigned.zip
+          printf '%s  iPhone-unsigned.zip\n' "$DIGEST" > checksums.txt
+          sha256sum -c checksums.txt
+          gh release create "iphone-$GITHUB_RUN_ID" --prerelease --target "$GITHUB_SHA" \
+            --title "iPhone USB preview · unsigned build" \
+            --notes "Unsigned arm64 iOS app and AutoFill extension for local provisioning. See the repository USB instructions. Test data only. SHA-256 $DIGEST" \
+            iPhone-unsigned.zip checksums.txt
