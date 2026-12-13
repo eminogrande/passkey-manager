@@ -4,6 +4,8 @@ This harness runs [FileKey 1.13.1](https://github.com/RockwellShah/filekey/tree/
 
 This is a host integration test. It cannot verify actual Chrome or Credential Manager transport, a hardware user-verification prompt, Google Password Manager exports, or relay availability. The CXF sample is synthetic. All credentials in the demo are public. Never use them for personal files.
 
+For the state of the RestlessOS Galaxy S21 test phone, see the [device handover](HANDOVER-RESTLESSOS-S21.md). It lists the installed versions, the App Store fix and the steps that are still untested on that device.
+
 ### Reproduce
 
 From the Passkey Manager project root, use Go 1.25 or newer, Node.js 24, npm and Git. The isolated test directory contains seven npm packages used by upstream FileKey and the TypeScript compiler. The preparation script uses the exact versions and integrity hashes from FileKey's lock file and disables package lifecycle scripts. Those packages stay out of the APK and Go module.
