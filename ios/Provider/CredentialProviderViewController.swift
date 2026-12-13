@@ -7,17 +7,17 @@ import AppKit
 import UIKit
 #endif
 
-private typealias Object = [String: Any]
-private typealias Input = ASAuthorizationPublicKeyCredentialPRFAssertionInput.InputValues
+typealias Object = [String: Any]
+typealias Input = ASAuthorizationPublicKeyCredentialPRFAssertionInput.InputValues
 
-private func encoded(_ data: Data) -> String {
+func encoded(_ data: Data) -> String {
     data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
         .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
 }
 
 private enum Invalid: Error { case response }
 
-private func decoded(_ field: Any?) throws -> Data {
+func decoded(_ field: Any?) throws -> Data {
     guard let text = field as? String, !text.isEmpty else { throw Invalid.response }
     let value = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
     let padding = String(repeating: "=", count: (4 - value.utf8.count % 4) % 4)
@@ -280,19 +280,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     private func assertion(_ rp: String, _ hash: Data, _ id: Data, _ handle: Data, _ input: Input?) {
-        var options: Object = ["rpId": rp, "allowCredentials": [descriptor(id)], "userVerification": "required"]
-        if let input = input { options["extensions"] = ["prf": ["eval": salts(input)]] }
+        let options = assertionOptions(rp, id, input)
         perform("get", rp, hash, options, id: id) { [weak self] credential, fields, output in
-            guard let self = self, try decoded(credential["id"]) == id,
-                  try decoded(fields["userHandle"]) == handle else { throw Invalid.response }
-            var ext: ASPasskeyAssertionCredentialExtensionOutput?
-            if let input = input {
-                let pair = try keys(output, input: input)
-                ext = .init(prf: .init(first: pair.0, second: pair.1))
-            }
-            let result = try ASPasskeyAssertionCredential(userHandle: handle, relyingParty: rp,
-                signature: decoded(fields["signature"]), clientDataHash: hash,
-                authenticatorData: decoded(fields["authenticatorData"]), credentialID: id, extensionOutput: ext)
+            guard let self = self else { return }
+            let result = try assertionResult(rp, hash, id, handle, input, credential, fields, output)
             self.close()
             self.extensionContext.completeAssertionRequest(using: result, completionHandler: nil)
         }
@@ -382,4 +373,24 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             }
         }
     }
+}
+
+func assertionOptions(_ rp: String, _ id: Data, _ input: Input?) -> Object {
+    var options: Object = ["rpId": rp, "allowCredentials": [descriptor(id)], "userVerification": "required"]
+    if let input = input { options["extensions"] = ["prf": ["eval": salts(input)]] }
+    return options
+}
+
+func assertionResult(_ rp: String, _ hash: Data, _ id: Data, _ handle: Data, _ input: Input?,
+                     _ credential: Object, _ fields: Object, _ output: Object) throws -> ASPasskeyAssertionCredential {
+    guard try decoded(credential["id"]) == id,
+          try decoded(fields["userHandle"]) == handle else { throw Invalid.response }
+    var ext: ASPasskeyAssertionCredentialExtensionOutput?
+    if let input = input {
+        let pair = try keys(output, input: input)
+        ext = .init(prf: .init(first: pair.0, second: pair.1))
+    }
+    return try ASPasskeyAssertionCredential(userHandle: handle, relyingParty: rp,
+        signature: decoded(fields["signature"]), clientDataHash: hash,
+        authenticatorData: decoded(fields["authenticatorData"]), credentialID: id, extensionOutput: ext)
 }

@@ -24,6 +24,22 @@ jobs:
           ./ios/ci/go.sh
       - name: Check the macOS 26 AutoFill and credential exchange build without Apple credentials
         run: ./mac/sign/install.sh --check
+      - name: Package the unsigned Apple silicon AutoFill build for local signing
+        run: |
+          cd build/mac-sign
+          test "$(uname -m)" = arm64
+          ditto -c -k --keepParent derived---check/Build/Products/Debug/PasskeyManager.app Mac-AutoFill-unsigned.zip
+          shasum -a 256 Mac-AutoFill-unsigned.zip > SHA256SUMS
+          cat SHA256SUMS
+      - name: Keep the AutoFill build separate from the standalone preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mac-AutoFill-unsigned
+          path: |
+            build/mac-sign/Mac-AutoFill-unsigned.zip
+            build/mac-sign/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
       - name: Build and test Mac app and disk image
         run: |
           go test ./...

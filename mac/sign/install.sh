@@ -77,6 +77,12 @@ test -x "$provider/Contents/MacOS/PasskeyProvider"
 [[ $(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:ASCredentialProviderExtensionCapabilities:ProvidesPasskeys' "$provider/Contents/Info.plist") == true ]]
 if [[ "$1" == --check ]]; then
   "$app/Contents/MacOS/PasskeyManager" --self-test
+  xcrun --sdk macosx swiftc -target "$arch-apple-macosx26.0" -swift-version 5 -D SIGNED_EXCHANGE \
+    -parse-as-library -import-objc-header ios/Shared/Bridge.h ios/Shared/Engine.swift mac/Store.swift \
+    mac/provider/Provider.swift ios/Provider/CredentialProviderViewController.swift mac/sign/ProviderSmoke.swift \
+    "$out/libpm.a" -lresolv -framework Security -framework CoreFoundation -framework SystemConfiguration \
+    -o "$out/ProviderSmoke"
+  "$out/ProviderSmoke"
   echo 'PASS unsigned macOS development app and embedded extension build.'
   exit 0
 fi
