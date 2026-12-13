@@ -1,0 +1,153 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		B00000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Manager.swift"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Store.swift"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Scanner.swift"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../Smoke.swift"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../CredentialTransfer.swift"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../../ios/Shared/Engine.swift"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../../ios/App/UnlockKeys.swift"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../provider/Provider.swift"; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = file; path = "../../android/assets/demo.pkv"; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = file; path = "../../android/assets/demo.txt.filekey"; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = file; path = "../../android/assets/key.txt"; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "../../build/mac-sign/AppIcon.icns"; sourceTree = SOURCE_ROOT; };
+		B0000000000000000000000D = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = PasskeyProvider.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0000000000000000000000E = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PasskeyManager.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C00000000000000000000001 = {isa = PBXBuildFile; fileRef = B00000000000000000000001; };
+		C00000000000000000000002 = {isa = PBXBuildFile; fileRef = B00000000000000000000002; };
+		C00000000000000000000003 = {isa = PBXBuildFile; fileRef = B00000000000000000000003; };
+		C00000000000000000000004 = {isa = PBXBuildFile; fileRef = B00000000000000000000004; };
+		C00000000000000000000005 = {isa = PBXBuildFile; fileRef = B00000000000000000000005; };
+		C00000000000000000000006 = {isa = PBXBuildFile; fileRef = B00000000000000000000006; };
+		C00000000000000000000007 = {isa = PBXBuildFile; fileRef = B00000000000000000000007; };
+		C00000000000000000000008 = {isa = PBXBuildFile; fileRef = B00000000000000000000008; };
+		C00000000000000000000009 = {isa = PBXBuildFile; fileRef = B00000000000000000000009; };
+		C0000000000000000000000A = {isa = PBXBuildFile; fileRef = B0000000000000000000000A; };
+		C0000000000000000000000B = {isa = PBXBuildFile; fileRef = B0000000000000000000000B; };
+		C0000000000000000000000C = {isa = PBXBuildFile; fileRef = B0000000000000000000000C; };
+		C0000000000000000000000D = {isa = PBXBuildFile; fileRef = B0000000000000000000000D; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+
+		D00000000000000000000001 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (C00000000000000000000001, C00000000000000000000002, C00000000000000000000003, C00000000000000000000004, C00000000000000000000005, C00000000000000000000006, C00000000000000000000007, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000003 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (C00000000000000000000009, C0000000000000000000000A, C0000000000000000000000B, C0000000000000000000000C, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000004 = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (C0000000000000000000000D, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C00000000000000000000008, ); runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000007 = {isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = A00000000000000000000003; remoteInfo = PasskeyProvider; };
+		D00000000000000000000008 = {isa = PBXTargetDependency; target = A00000000000000000000003; targetProxy = D00000000000000000000007; };
+
+		E00000000000000000000001 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				SDKROOT = macosx;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SWIFT_VERSION = 5.0;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG SIGNED_EXCHANGE";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				ENABLE_DEBUG_DYLIB = NO;
+				ONLY_ACTIVE_ARCH = YES;
+			};
+		};
+		E00000000000000000000002 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_NAME = PasskeyManager;
+				PRODUCT_BUNDLE_IDENTIFIER = app.eminogrande.passkeymanager.mac;
+				INFOPLIST_FILE = "../../build/mac-sign/Info.plist";
+				CODE_SIGN_ENTITLEMENTS = App.entitlements;
+				ENABLE_APP_SANDBOX = NO;
+				SWIFT_OBJC_BRIDGING_HEADER = "../../ios/Shared/Bridge.h";
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../../build/mac-sign", );
+				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-lresolv", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
+			};
+		};
+		E00000000000000000000003 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_NAME = PasskeyProvider;
+				PRODUCT_BUNDLE_IDENTIFIER = app.eminogrande.passkeymanager.mac.provider;
+				INFOPLIST_FILE = "../provider/Info.plist";
+				CODE_SIGN_ENTITLEMENTS = Provider.entitlements;
+				ENABLE_APP_SANDBOX = YES;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+			};
+		};
+		E00000000000000000000004 = {isa = XCConfigurationList; buildConfigurations = (E00000000000000000000001, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		E00000000000000000000005 = {isa = XCConfigurationList; buildConfigurations = (E00000000000000000000002, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		E00000000000000000000006 = {isa = XCConfigurationList; buildConfigurations = (E00000000000000000000003, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		A00000000000000000000002 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000005;
+			buildPhases = (D00000000000000000000001, D00000000000000000000002, D00000000000000000000003, D00000000000000000000004, );
+			dependencies = (D00000000000000000000008, );
+			buildRules = ();
+			name = PasskeyManager;
+			productName = PasskeyManager;
+			productReference = B0000000000000000000000E;
+			productType = "com.apple.product-type.application";
+		};
+		A00000000000000000000003 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000006;
+			buildPhases = (D00000000000000000000005, D00000000000000000000006, );
+			dependencies = ();
+			buildRules = ();
+			name = PasskeyProvider;
+			productName = PasskeyProvider;
+			productReference = B0000000000000000000000D;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A00000000000000000000004 = {isa = PBXGroup; children = (B0000000000000000000000D, B0000000000000000000000E, ); name = Products; sourceTree = "<group>"; };
+		A00000000000000000000005 = {
+			isa = PBXGroup;
+			children = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000004, B00000000000000000000005, B00000000000000000000006, B00000000000000000000007, B00000000000000000000008, B00000000000000000000009, B0000000000000000000000A, B0000000000000000000000B, B0000000000000000000000C, A00000000000000000000004, );
+			sourceTree = "<group>";
+		};
+		A00000000000000000000001 = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = YES; };
+			buildConfigurationList = E00000000000000000000004;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, );
+			mainGroup = A00000000000000000000005;
+			productRefGroup = A00000000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A00000000000000000000002, A00000000000000000000003, );
+		};
+	};
+	rootObject = A00000000000000000000001;
+}

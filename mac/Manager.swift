@@ -1,4 +1,7 @@
 import AppKit
+#if SIGNED_EXCHANGE
+import AuthenticationServices
+#endif
 import LocalAuthentication
 import SwiftUI
 import UniformTypeIdentifiers
@@ -7,7 +10,13 @@ import UniformTypeIdentifiers
 struct PasskeyManager: App {
     init() {
         if CommandLine.arguments.dropFirst().first == "--self-test" {
-            do { try macSmoke(); exit(0) }
+            do {
+                try macSmoke()
+                #if SIGNED_EXCHANGE && DEBUG
+                try CredentialTransfer.selfTest()
+                #endif
+                exit(0)
+            }
             catch { print("Mac fixture failed", error); exit(1) }
         }
     }
@@ -21,15 +30,19 @@ struct PasskeyManager: App {
     }
 }
 
-private struct Account: Identifiable, Decodable {
+struct Account: Identifiable, Decodable {
     let id: String
     let rp: String
     let name: String
     let prf: Bool
 }
 
-private enum Operation {
+enum Operation {
     case restore(String, URL?), unlock, fetch, importCXF(URL), export(URL)
+
+    #if SIGNED_EXCHANGE
+    case exchange(UUID)
+    #endif
 
     static let relays = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://nostr.mom"]
     static func encode(_ data: Data) -> String {
@@ -63,7 +76,7 @@ private enum Operation {
     }
 
     // Only account metadata goes to the window. Never export raw credentials.
-    func perform() throws -> ([Account], String, String) {
+    func perform(transfer: Data? = nil) throws -> ([Account], String, String) {
         let root: String
         var previous: String?
         var blob: String
@@ -86,6 +99,12 @@ private enum Operation {
             case .fetch:
                 blob = try response(["op": "pull", "root": root, "blob": blob, "relays": Self.relays])
                 note = previous == blob ? "No new passkeys found." : "New passkeys added."
+            #if SIGNED_EXCHANGE
+            case .exchange:
+                guard let transfer else { throw Engine.Failure.invalid }
+                blob = try response(["op": "import", "root": root, "blob": blob, "cxf": Self.encode(transfer)])
+                note = "Passkeys imported on this Mac. Keep originals. Sign-in only entries cannot decrypt files."
+            #endif
             case .importCXF(let url):
                 var data = try read(url)
                 defer { data.resetBytes(in: 0..<data.count) }
@@ -162,6 +181,25 @@ private struct VaultWindow: View {
                 } else { fail("Scan the recovery QR from your Android app.") }
             }
         }
+        #if SIGNED_EXCHANGE
+        .onContinueUserActivity(ASCredentialExchangeActivityType) { activity in
+            guard !busy, !scanning, !confirmImport else { return }
+            guard Store.exists else {
+                fail("Restore the Android test vault first. Then restart the export in Passwords.")
+                return
+            }
+            guard let id = activity.userInfo?[ASCredentialImportToken] as? UUID else {
+                fail("Invalid transfer. Restart the export in Passwords.")
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Import selected test passkeys to this Mac?"
+            alert.informativeText = "Only approve an export you started. Other credential types are ignored. Some passkeys may lack PRF data. Keep all originals."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Import passkeys")
+            if alert.runModal() == .alertSecondButtonReturn { run(.exchange(id)) }
+        }
+        #endif
         .alert("Import a test CXF file?", isPresented: $confirmImport) {
             Button("Cancel", role: .cancel) {}
             Button("Choose file") { if let url = choose() { run(.importCXF(url)) } }
@@ -266,7 +304,16 @@ private struct VaultWindow: View {
             do {
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication,
                       localizedReason: "Access your test passkey vault."), id == token else { return }
-                let result = try await Task.detached(priority: .userInitiated) { try op.perform() }.value
+                let payload: Data?
+                #if SIGNED_EXCHANGE
+                if case .exchange(let transferID) = op {
+                    payload = try await CredentialTransfer.receive(transferID)
+                    guard id == token else { return }
+                } else { payload = nil }
+                #else
+                payload = nil
+                #endif
+                let result = try await Task.detached(priority: .userInitiated) { try op.perform(transfer: payload) }.value
                 guard id == token else { return }
                 (accounts, pub, notice) = result
                 error = false
@@ -274,6 +321,9 @@ private struct VaultWindow: View {
                 guard id == token else { return }
                 switch op {
                 case .restore, .fetch: fail("Check the recovery key, backup, device verification and relay connection.")
+                #if SIGNED_EXCHANGE
+                case .exchange: fail("Import failed. Select one new P-256 test passkey in Passwords and keep the original.")
+                #endif
                 case .importCXF: fail("Check device verification and use a supported test CXF file up to 1 MiB.")
                 case .export: fail("Verify access and choose a new file name.")
                 case .unlock: fail("Check your Mac password, Keychain access and encrypted vault.")

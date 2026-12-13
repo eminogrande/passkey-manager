@@ -22,6 +22,8 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           ./ios/ci/go.sh
+      - name: Check the macOS 26 credential exchange build without Apple credentials
+        run: ./mac/sign/install.sh --check
       - name: Build and test Mac app and disk image
         run: |
           go test ./...
