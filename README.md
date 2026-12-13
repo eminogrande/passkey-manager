@@ -4,6 +4,25 @@ Experimental Android and iOS passkey provider with a Mac backup viewer. **Use di
 
 [Android 0.1.6 APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/SHA256SUMS) · [iPhone and TestFlight setup from Mac or Linux](ios/README.md) · [Verification](VERIFICATION.md)
 
+## Transfer from Apple Passwords on Mac
+
+The direct import test uses a **locally signed app with a credential provider extension**. The public DMG below is for Android restore and encrypted file tests. Use disposable passkeys only.
+
+1. On the Mac, install Xcode 26.4 or newer, open it once to finish setup and sign into your paid Apple Developer team under **Xcode → Settings → Accounts**. Use macOS 26.4+ to test PRF. Earlier macOS 26 versions expose only the base passkey fields.
+2. Quit the DMG preview and eject the disk image. In Terminal run
+
+   ```sh
+   git clone --depth 1 https://github.com/eminogrande/passkey-manager.git pm-mac
+   cd pm-mac && ./mac/sign/install.sh
+   ```
+
+   Enter your 10-character **Team ID** from Membership details when prompted. Xcode may register the Mac and two identifiers, create a development certificate and download profiles. The script uses Go 1.25+ or downloads a checksum-verified Go toolchain temporarily. It checks signatures, team and entitlements and installs in `~/Applications/PasskeyManager-Development.app`. Signing keys stay on this Mac. Later, from the same checkout, run `git pull --ff-only && ./mac/sign/install.sh`. This path uses development signing. It does not provision TestFlight or notarize the public DMG.
+
+3. Restore your **disposable Android vault** once as described below. The two Mac builds share one local vault. Only grant Keychain access to the expected build. In **Passwords**, start a transfer to another password manager for one new test passkey. Select Passkey Manager if offered and approve its import prompt. Use the system transfer sheet. CSV cannot carry passkeys. If Passwords only offers a bulk export of real credentials, stop.
+4. Check the account and PRF badge, keep all originals and export an encrypted PKV. The app receives only transfers initiated in the source manager. It keeps P-256 passkeys and ignores passwords, notes and other credential types. A duplicate ID, malformed credential or unsupported passkey rejects the batch. The extension advertises exchange only. There is no Safari AutoFill, outbound sync to Android or independent confirmation that a transferred PRF decrypts an old file.
+
+[Apple credential exchange](https://developer.apple.com/documentation/authenticationservices/ascredentialimportmanager) is available on macOS 26. [FIDO2 extensions](https://developer.apple.com/documentation/authenticationservices/asimportablecredential/passkey/fido2extensions) require 26.4 and a source that supplies both HMAC credentials. Missing data is never regenerated. The real Passwords transfer sheet requires verification on a signed Mac.
+
 ## Mac preview · macOS 14 or later
 
 [Download the universal DMG](https://github.com/eminogrande/passkey-manager/releases/download/mac-49154824538/PasskeyManager.dmg) · [Checksum](https://github.com/eminogrande/passkey-manager/releases/download/mac-49154824538/checksums.txt) · [Build and test log](https://github.com/eminogrande/passkey-manager/actions/runs/49154824538)
