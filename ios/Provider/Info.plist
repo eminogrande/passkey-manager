@@ -39,6 +39,8 @@
 	</dict>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Verify your identity to unlock your passkeys and encrypted vault.</string>
+	<key>PMUnlockDomain</key>
+	<string>$(PM_UNLOCK_DOMAIN)</string>
 	<key>PMAppGroup</key>
 	<string>group.$(PM_BUNDLE)</string>
 </dict>

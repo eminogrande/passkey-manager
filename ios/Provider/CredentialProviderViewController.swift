@@ -165,6 +165,11 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         default: cancel(.failed); return
         }
         let rp = identity.relyingPartyIdentifier
+        if let domain = Bundle.main.object(forInfoDictionaryKey: "PMUnlockDomain") as? String,
+           !domain.isEmpty, rp.lowercased() == domain, identity.userHandle.starts(with: "PM1-unlock:".utf8) {
+            problem("Choose Apple Passwords to keep this recovery passkey outside the vault.")
+            return
+        }
         let hash = req.clientDataHash
         let exclusions = (req.excludedCredentials ?? []).map { descriptor($0.credentialID) }
         let account = identity.userName

@@ -75,6 +75,7 @@ private func recoveryQR(_ payload: String) -> String? {
 #if DEBUG
 // A dedicated launch mode for CI. No App Group, user vault, Keychain or public relay.
 private func runSmoke() throws {
+    try UnlockKey.selfTest()
     let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                 appropriateFor: nil, create: true)
     let marker = directory.appendingPathComponent("pm-smoke-ok")

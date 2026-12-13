@@ -31,6 +31,8 @@
 	<string>Scan a recovery QR code from your other device. Images stay on this device.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Verify your identity to unlock your passkeys and encrypted vault.</string>
+	<key>PMUnlockDomain</key>
+	<string>$(PM_UNLOCK_DOMAIN)</string>
 	<key>PMAppGroup</key>
 	<string>group.$(PM_BUNDLE)</string>
 	<key>UIApplicationSceneManifest</key>
