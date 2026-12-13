@@ -35,7 +35,7 @@ private enum Page: Hashable {
 private struct KeyFile: FileDocument {
     static let readableContentTypes: [UTType] = [.json]
     let key: UnlockKey
-    var name: String { "Vault recovery " + SHA256.hash(data: key.id).prefix(5).map { String(format: "%02x", $0) }.joined() }
+    var name: String { ApplePasskey.label(key.salt) }
     init(_ key: UnlockKey) { self.key = key }
     init(configuration: ReadConfiguration) throws {
         guard let bytes = configuration.file.regularFileContents, bytes.count <= 4096
@@ -342,6 +342,7 @@ private struct ManagerScreen: View {
     @State private var choosing = false
     @State private var confirmImport = false
     @State private var keyFile: KeyFile?
+    @State private var keyTask: Task<Void, Never>?
     @State private var exporting = false
     private let domain = Bundle.main.object(forInfoDictionaryKey: "PMUnlockDomain") as? String ?? ""
 
@@ -421,7 +422,7 @@ private struct ManagerScreen: View {
             guard page == .keys, keyFile != nil else { return }
             keyFile = nil
             if case .success = result { message = "File saved. Check it with the matching passkey now." }
-            else { failure = "File was not saved. Keep the original recovery key." }
+            else { failure = "File was not saved. The new passkey alone cannot restore the vault. Keep your original key." }
         }
     }
 
@@ -651,6 +652,8 @@ private struct ManagerScreen: View {
         failure = ""
         restored = false
         confirmImport = false
+        keyTask?.cancel()
+        keyTask = nil
         keyFile = nil
         exporting = false
         choosing = false
@@ -676,10 +679,10 @@ private struct ManagerScreen: View {
         failure = ""
         message = ""
         clearRecovery()
-        Task { @MainActor in
+        keyTask = Task { @MainActor in
             defer {
                 auth.invalidate()
-                if session == token { context = nil; session = UUID() }
+                if session == token { context = nil; keyTask = nil; session = UUID() }
             }
             do {
                 let apple = ApplePasskey(domain: domain)

@@ -4,6 +4,19 @@
 
 [Hosted builds](https://github.com/eminogrande/passkey-manager/actions/workflows/ios.yml) · [Apple Developer](https://developer.apple.com/account/resources/identifiers/list) · [App Store Connect](https://appstoreconnect.apple.com/apps) · [TestFlight](https://testflight.apple.com/)
 
+## First run on your Mac
+
+Use **Terminal** with Homebrew already installed. The Mac opens Apple and GitHub pages for you. Xcode runs on GitHub.
+
+```sh
+brew install gh go openssl@3
+git clone https://github.com/eminogrande/passkey-manager.git
+cd passkey-manager
+./ios/pm setup
+```
+
+For the optional Apple Passwords recovery feature, use the [domain setup](#apple-passwords-recovery) below for the last command. You can also add it later. The base build supports Android QR restore and Safari without an unlock domain.
+
 ## Quick start from Linux
 
 Use Git, [GitHub CLI](https://cli.github.com/), Bash, Go 1.25+ and OpenSSL 3. You need an Apple Developer membership, access to Certificates, Identifiers & Profiles, and a GitHub login that can manage environments and Actions secrets in `eminogrande/passkey-manager`.
@@ -22,7 +35,29 @@ The wizard checks or creates a **main-only** GitHub environment named `testfligh
 3. Return to the terminal. Confirm signing, then confirm GitHub configuration and the upload. The provisioning key stays local. The wizard puts the upload key and distribution signing material into the restricted GitHub environment. The hosted Mac runs the checks, signs the app and extension, and exports the archive directly to App Store Connect. The public repository never gets an IPA or signing files.
 4. After processing, open **App Store Connect → your app → TestFlight**. Complete export compliance, create an internal group, add your account and the build, and enable automatic distribution for future builds if desired. Install [TestFlight](https://apps.apple.com/app/testflight/id899247664) on the iPhone and accept the invitation. Then follow the [pairing test](#two-device-acceptance-test).
 
-Run `./ios/pm setup` again with the same IDs to resume. To use a different bundle ID, set `PM_BUNDLE` before the first run. The default is `app.eminogrande.passkeymanager`. Keep the private directory outside the checkout. Review the code on `main` before granting signing access.
+Run `./ios/pm setup` again to resume. After registration, it reads the nonsecret IDs from `~/.config/pm-apple/setup.ids`. To use a different bundle ID, set `PM_BUNDLE` before the first run. The default is `app.eminogrande.passkeymanager`. Keep the private directory outside the checkout. Review the code on `main` before granting signing access.
+
+## Deploy from a Pi, VPS or Linux
+
+Once provisioned you only need GitHub CLI and permission to dispatch Actions. Use a trusted machine. You can also run the **iOS** workflow on **main** with TestFlight checked in GitHub Actions.
+
+```sh
+gh auth login
+gh workflow run ios.yml -R eminogrande/passkey-manager --ref main -f testflight=true
+```
+
+Keep the private signing directory on the setup machine and an encrypted offline backup. It contains both API keys, the distribution certificate with its private key in `distribution.p12`, its password and profiles. The same directory format works on macOS and Linux. A trusted replacement setup machine can resume with an intact private copy outside the checkout (owned by you, permissions 0700). Keep these secrets off a VPS used only to trigger builds. Apple certificates and profiles expire. Review signing access, protect main and consider a required reviewer on the GitHub environment.
+
+## Apple Passwords recovery
+
+Use a dedicated hostname you control, with no untrusted content or delegated subdomains. This domain can request your recovery PRF. It does not restrict which websites can use the credential provider.
+
+1. Set the hostname on the setup command, replacing the example with your own. `PM_UNLOCK_DOMAIN=keys.example.org ./ios/pm setup`
+2. When prompted, serve **only** the generated `apple-app-site-association` file at `https://keys.example.org/.well-known/apple-app-site-association` with HTTP 200 and `Content-Type: application/json`, without redirects. Never serve the signing directory. The build checks for this app alone under `webcredentials.apps` and requests Associated Domains only for the host app. Keep the hostname stable. Apple's CDN can take time to update.
+3. Install the signed build. Restore the Android QR as described below. Unlock the vault and choose **Recovery passkeys → Add recovery passkey**. Pick **Apple Passwords** for both system prompts. Save the encrypted JSON file in Files. Its label matches the new passkey. Repeat for additional independent passkeys.
+4. Choose **Check a saved file** and verify each pair. On a fresh install choose **Restore from Nostr → Use recovery file and passkey**, open your own file, approve the matching passkey, confirm relay selection and restore. Check the Nostr public key and decrypt the test file. Keep the original device and recovery key until you have verified recovery.
+
+Each file contains a credential ID, RP, random salt and authenticated ciphertext. The app derives a separate AES-256-GCM wrapping key from each passkey PRF with HKDF-SHA256. It wraps the existing 32-byte master, preserving the vault, site passkeys and Nostr identity. No recovery file or PRF goes to the relay. Losing the file makes its passkey insufficient. Cancelling setup can leave an unused passkey in Passwords. Keep every file private. Deleting one copy cannot revoke other copies. This is an alternate way to restore backups on iOS. Normal unlock still uses device authentication. Hardware security keys and Android recovery-file import are outside this test.
 
 ## Routine builds
 
@@ -96,6 +131,6 @@ The encrypted snapshots are one-way. Relays can retain, withhold or replay data.
 
 ## What the automated checks cover
 
-The simulator job tests the Go engine, compiles both Swift targets, installs the app and extension, and starts a debug-only test mode. A temporary local TLS relay replays the signed [public Android event](../tests/demo/android-public-event.json) captured from the published 0.1.0 APK's arm64 engine. The app verifies the signature and encrypted PKV, compares the recovered bytes with the bundled demo, checks the sample file digest and recomputes the exact FileKey PRF fingerprint. The workflow also compiles the device Release configuration. The Linux signing helper has mocked API tests via `go test ./ios/ci/apple`.
+The simulator job tests the Go engine, compiles both Swift targets, installs the app and extension, and starts a debug-only test mode. A temporary local TLS relay replays the signed [public Android event](../tests/demo/android-public-event.json) captured from the published 0.1.0 APK's arm64 engine. The simulator exercises two synthetic PRFs, wrong keys, tampering, a fixed cryptographic test vector and a recovery file round trip before using the recovered test master. The app verifies the signature and encrypted PKV, compares the recovered bytes with the bundled demo, checks the sample file digest and recomputes the exact FileKey PRF fingerprint. The workflow also compiles the device Release configuration. The Linux signing helper has mocked API tests via `go test ./ios/ci/apple`.
 
 The simulator test bypasses the real credential picker, App Group, Keychain and device authentication. On iOS, the system supplies the relying-party ID and client data hash. The browser may allow subdomains for that RP. The extension does not independently receive the browser origin or publish account labels to the system identity index. The host and extension use the same App Group, a device-only Keychain item gated on user presence, and file protection. Verify those controls, Safari PRF delivery, live relay retention and end-to-end decryption on real test devices before drawing conclusions.

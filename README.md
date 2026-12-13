@@ -2,7 +2,7 @@
 
 Experimental Android and iOS passkey provider. **Use disposable accounts and test files only. Never use this build for funds or your only copy of a file.**
 
-[Android 0.1.6 APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/SHA256SUMS) · [iPhone and TestFlight setup from Linux](ios/README.md) · [Verification](VERIFICATION.md)
+[Android 0.1.6 APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/SHA256SUMS) · [iPhone and TestFlight setup from Mac or Linux](ios/README.md) · [Verification](VERIFICATION.md)
 
 ## Install from Linux
 
@@ -12,7 +12,9 @@ For Android, use the signed APK above or install it from this checkout on an aut
 (cd downloads/v0.1.6 && sha256sum -c SHA256SUMS) && adb install -r downloads/v0.1.6/PasskeyManager.apk
 ```
 
-For iPhone, run [`./ios/pm setup`](ios/README.md#quick-start-from-linux) once, then `./ios/pm flight` for later builds. TestFlight accepts iOS builds only. The hosted Mac exports the signed archive directly to Apple.
+For iPhone, run [`./ios/pm setup`](ios/README.md) once, then `./ios/pm flight` for later builds. TestFlight accepts iOS builds only. The hosted Mac exports the signed archive directly to Apple.
+
+For optional [Apple Passwords recovery](ios/README.md#apple-passwords-recovery), use a dedicated associated domain. Each extra recovery passkey needs a matching encrypted file. Keep the original QR recovery key offline.
 
 ## Save and use a passkey
 

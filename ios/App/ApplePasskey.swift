@@ -27,12 +27,16 @@ final class ApplePasskey: NSObject, ASAuthorizationControllerDelegate,
         SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
     }
 
+    nonisolated static func label(_ salt: Data) -> String {
+        "Vault recovery " + salt.prefix(5).map { String(format: "%02x", $0) }.joined()
+    }
+
     func create(salt: Data) async throws -> (id: Data, prf: Data) {
         guard salt.count == 32 else { throw Failure.unavailable }
         // Our own AutoFill extension can recognize this handle and reject circular registration.
         let handle = Data("PM1-unlock:".utf8) + random()
         let request = provider.createCredentialRegistrationRequest(
-            challenge: random(), name: "Vault recovery " + handle.suffix(4).map { String(format: "%02x", $0) }.joined(), userID: handle)
+            challenge: random(), name: Self.label(salt), userID: handle)
         request.userVerificationPreference = .required
         request.prf = .checkForSupport
         let response = try await authorize(request)
@@ -60,6 +64,12 @@ final class ApplePasskey: NSObject, ASAuthorizationControllerDelegate,
     }
 
     private func authorize(_ request: ASAuthorizationRequest) async throws -> ASAuthorization {
+        try Task.checkCancellation()
+        // Registration can finish just before the system sheet releases focus.
+        for _ in 0..<30 {
+            guard UIApplication.shared.applicationState == .inactive else { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
         try Task.checkCancellation()
         guard active == nil, let window = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
