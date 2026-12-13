@@ -4,6 +4,13 @@ set -euo pipefail
 unset CDPATH
 cd "$(dirname "$0")/../.."
 fail() { echo "$*" >&2; exit 1; }
+if [[ $# == 0 && -t 0 ]]; then
+  echo 'Sign in to your Apple Developer account in Xcode → Settings → Accounts first.'
+  echo 'Use the 10-character Team ID from Membership details. Never enter a password here.'
+  open https://developer.apple.com/account/ || true
+  read -r -p "Apple Team ID: " team
+  set -- "$team"
+fi
 [[ $# == 1 && ( "$1" == --check || "$1" =~ ^[A-Z0-9]{10}$ ) ]] || fail 'Usage: ./mac/sign/install.sh TEAM_ID | --check'
 [[ $(uname -s) == Darwin && $(sw_vers -productVersion | cut -d. -f1) -ge 26 ]] || fail 'Use macOS 26 or later.'
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
@@ -17,10 +24,10 @@ arch=$(uname -m)
 out="$PWD/build/mac-sign"
 mkdir -p "$out/AppIcon.iconset"
 plutil -replace LSMinimumSystemVersion -string 26.0 -o "$out/Info.plist" -- mac/Info.plist
-activity=$(xcrun --sdk macosx swift -e 'import AuthenticationServices; print(ASCredentialExchangeActivityType)')
-plutil -insert NSUserActivityTypes -json '["ASCredentialExchangeActivityType"]' "$out/Info.plist"
-if [[ "$activity" != ASCredentialExchangeActivityType ]]; then
-  plutil -insert NSUserActivityTypes.1 -string "$activity" "$out/Info.plist"
+plutil -insert NSUserActivityTypes -json '["ASCredentialExchangeActivityType","ASCredentialExchangeActivity"]' "$out/Info.plist"
+if [[ "$1" == --check ]]; then
+  sdk="$(xcrun --sdk macosx --show-sdk-path)/System/Library/Frameworks/AuthenticationServices.framework"
+  grep -E 'ASCredentialExchangeActivity|ASCredentialImportToken|credentialExchangeActivity|credentialImportToken|class ASCredentialImportManager|func importCredentials' "$sdk"/Modules/*/*.swiftinterface "$sdk"/Headers/*.h | head -35 || true
 fi
 icon=ios/App/Assets.xcassets/AppIcon.appiconset/Icon.png
 for n in 16 32 128 256 512; do
@@ -32,6 +39,20 @@ iconutil -c icns "$out/AppIcon.iconset" -o "$out/AppIcon.icns"
 (
   export GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOOS=darwin CGO_ENABLED=1
   if [[ "$arch" == arm64 ]]; then export GOARCH=arm64; else export GOARCH=amd64; fi
+  if ! go version 2>/dev/null | grep -Eq 'go1\.(2[5-9]|[3-9][0-9])([ .]|$)'; then
+    # Local toolchain for this checkout only. Same ARM build as hosted CI.
+    case "$GOARCH" in
+      arm64) digest=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0 ;;
+      amd64) digest=830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597 ;;
+    esac
+    echo "Downloading verified Go 1.27.5 for this build."
+    tools=$(mktemp -d "$out/tools.XXXXXX")
+    trap 'rm -rf "$tools"' EXIT
+    curl --fail --silent --show-error --location --proto '=https' "https://go.dev/dl/go1.27.5.darwin-$GOARCH.tar.gz" -o "$tools/go.tgz"
+    printf '%s  %s\n' "$digest" "$tools/go.tgz" | shasum -a 256 -c -
+    tar xzf "$tools/go.tgz" -C "$tools"
+    export PATH="$tools/go/bin:$PATH"
+  fi
   sdk=$(xcrun --sdk macosx --show-sdk-path)
   clang=$(xcrun --sdk macosx --find clang)
   export SDKROOT="$sdk" CC="\"$clang\"" MACOSX_DEPLOYMENT_TARGET=26.0
@@ -62,7 +83,7 @@ fi
 
 for target in "$provider" "$app"; do
   codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$1\"" "$target"
-  codesign -d --entitlements - "$target" > "$out/signed.plist"
+  codesign -d --entitlements - --xml "$target" > "$out/signed.plist"
   [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.authentication-services.autofill-credential-provider' "$out/signed.plist") == true ]] || fail "Missing AutoFill entitlement in $target"
   test -s "$target/Contents/embedded.provisionprofile"
 done
