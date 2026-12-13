@@ -32,6 +32,7 @@ type object = map[string]any
 type portal struct {
 	base, dir, token string
 	client           *http.Client
+	associated       bool
 }
 type resource struct {
 	ID, Type   string
@@ -156,7 +157,11 @@ func (p portal) bundle(name string, setup bool) (string, error) {
 	for _, c := range caps {
 		enabled[c.Attributes.CapabilityType] = true
 	}
-	for _, cap := range []string{"APP_GROUPS", "AUTOFILL_CREDENTIAL_PROVIDER"} {
+	required := []string{"APP_GROUPS", "AUTOFILL_CREDENTIAL_PROVIDER"}
+	if p.associated && name == p.base {
+		required = append(required, "ASSOCIATED_DOMAINS")
+	}
+	for _, cap := range required {
 		if enabled[cap] {
 			continue
 		}
@@ -238,7 +243,7 @@ func (p portal) distribution() (resource, error) {
 			return empty, err
 		}
 	default:
-		for _, name := range []string{"app.mobileprovision", "provider.mobileprovision"} {
+		for _, name := range []string{"app.mobileprovision", "app-domains.mobileprovision", "provider.mobileprovision"} {
 			existing, err := p.read(name)
 			if err != nil {
 				return empty, err
@@ -334,11 +339,16 @@ func (p portal) distribution() (resource, error) {
 }
 
 func (p portal) profile(file, bundle, id, certID string) error {
+	name := label(bundle + " " + certID)
+	if p.associated && bundle == p.base {
+		// Keep the original profile intact when adding the capability later.
+		name = label(bundle + " " + certID + " associated")
+		file = "app-domains.mobileprovision"
+	}
 	previous, err := p.read(file)
 	if err != nil {
 		return err
 	}
-	name := label(bundle + " " + certID)
 	rows, err := p.list("profiles", url.Values{"filter[name]": {name}, "fields[profiles]": {"name,profileType,profileState,profileContent"}})
 	if err != nil {
 		return err
@@ -366,6 +376,9 @@ func (p portal) profile(file, bundle, id, certID string) error {
 	appID := regexp.MustCompile(`<key>application-identifier</key>\s*<string>[A-Z0-9]+\.` + regexp.QuoteMeta(bundle) + `</string>`)
 	if err != nil || !appID.Match(xml) || !bytes.Contains(xml, []byte("<string>group."+p.base+"</string>")) {
 		return fmt.Errorf("check profile for %s and assign group.%s to both IDs", bundle, p.base)
+	}
+	if p.associated && bundle == p.base && !bytes.Contains(xml, []byte("<key>com.apple.developer.associated-domains</key>")) {
+		return errors.New("the app profile needs Associated Domains")
 	}
 	if bytes.Equal(previous, blob) {
 		return nil
@@ -445,6 +458,7 @@ func setup() error {
 		return errors.New("cannot exclusively lock PM_KEYS")
 	}
 	p := portal{base: base, dir: dir, client: &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	p.associated = os.Getenv("PM_UNLOCK_DOMAIN") != ""
 	p8, err := p.read("AuthKey_" + kid + ".p8")
 	if err != nil {
 		return err

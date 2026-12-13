@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
-# One-time Linux setup plus repeatable hosted iOS builds.
+# One-time Mac or Linux setup plus repeatable hosted iOS builds.
 set -euo pipefail
 set +x
 umask 077
+unset GH_DEBUG CDPATH
 cd "$(dirname "$0")/.."
 repo=eminogrande/passkey-manager
 export GH_HOST=github.com GOTOOLCHAIN=local GOPROXY=off GOWORK=off
-unset GH_DEBUG
 fail() { echo "$*" >&2; exit 1; }
+local_mac() {
+  [[ "$OSTYPE" == darwin* && -t 0 && -z "${SSH_CONNECTION:-}${SSH_TTY:-}${CI:-}" ]]
+}
+page() {
+  echo "$1  $2"
+  if local_mac; then /usr/bin/open "$2" || echo "Open the link above."; fi
+}
 prepare_environment() {
   envpath="repos/$repo/environments/testflight"
   # Only create after listing every page. Never PUT over an existing policy.
@@ -24,6 +31,13 @@ JSON
   [[ "$policy" == true ]] || fail 'Allow exactly the main branch in the testflight environment.'
 }
 
+if [[ "$OSTYPE" == darwin* && $(openssl version 2>/dev/null) != "OpenSSL 3."* ]]; then
+  # Apple's system openssl is LibreSSL. Use a keg-only Homebrew installation.
+  for bin in /opt/homebrew/opt/openssl@3/bin /usr/local/opt/openssl@3/bin; do
+    if [[ -x "$bin/openssl" ]]; then export PATH="$bin:$PATH"; break; fi
+  done
+fi
+
 case "${1:-}" in
   test|flight)
     upload=false
@@ -37,8 +51,11 @@ case "${1:-}" in
     for tool in git gh go openssl; do
       command -v "$tool" >/dev/null || fail "Install $tool first. See ios/README.md."
     done
-    gh auth status --hostname github.com >/dev/null 2>&1 || fail 'Run gh auth login first.'
-    [[ $(openssl version) == "OpenSSL 3."* ]] || fail 'Use OpenSSL 3 for Apple signing.'
+    [[ $(openssl version) == "OpenSSL 3."* ]] || fail 'Use OpenSSL 3 for Apple signing. On Mac run brew install openssl@3.'
+    if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+      local_mac || fail 'Run gh auth login first.'
+      gh auth login --hostname github.com --web --git-protocol https
+    fi
     echo "Checking the main-only testflight environment in $repo."
     prepare_environment
     gh api "repos/$repo/environments/testflight/secrets" --silent
@@ -57,23 +74,49 @@ if [[ "$1" == configure ]]; then
 elif [[ "$1" != setup ]]; then
   : "${ASC_KEY_ID:?Set the local provisioning key ID}"
 fi
-export PM_BUNDLE=${PM_BUNDLE:-app.eminogrande.passkeymanager}
 [[ "$PM_KEYS" == /* && -d "$PM_KEYS" ]] || fail "Missing private directory."
 PM_KEYS=$(cd "$PM_KEYS" && pwd -P)
 export PM_KEYS
-[[ "$PM_KEYS/" != "$(pwd -P)/"* && $(stat -c %a "$PM_KEYS") == 700 && -O "$PM_KEYS" ]] || fail 'Use an owned directory outside this checkout with permissions 700.'
+if [[ "$OSTYPE" == darwin* ]]; then mode=$(stat -f %Lp "$PM_KEYS"); else mode=$(stat -c %a "$PM_KEYS"); fi
+[[ "$PM_KEYS/" != "$(pwd -P)/"* && "$mode" == 700 && -O "$PM_KEYS" ]] || fail 'Use an owned directory outside this checkout with permissions 700.'
+# An unlock passkey cannot be moved to another RP by updating a build flag.
+domain_file="$PM_KEYS/unlock.domain"
+if [[ -e "$domain_file" || -L "$domain_file" ]]; then
+  [[ -f "$domain_file" && ! -L "$domain_file" && -O "$domain_file" ]] || fail 'Invalid unlock.domain file.'
+  read -r saved_domain < "$domain_file"
+  [[ -n "$saved_domain" && "${PM_UNLOCK_DOMAIN:-$saved_domain}" == "$saved_domain" ]] || fail 'This setup already has an unlock domain.'
+  export PM_UNLOCK_DOMAIN="$saved_domain"
+fi
+app_profile=app.mobileprovision
+if [[ -n "${PM_UNLOCK_DOMAIN:-}" ]]; then
+  hostname='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+  [[ ${#PM_UNLOCK_DOMAIN} -le 253 && "$PM_UNLOCK_DOMAIN" =~ $hostname ]] || fail 'PM_UNLOCK_DOMAIN needs a dedicated lowercase hostname without a URL scheme or path.'
+  app_profile=app-domains.mobileprovision
+fi
+ids="$PM_KEYS/setup.ids"
+if [[ "$1" == setup && ( -e "$ids" || -L "$ids" ) ]]; then
+  # Five public identifiers only. Never source a configuration file.
+  [[ -f "$ids" && ! -L "$ids" && -O "$ids" ]] || fail 'Invalid setup.ids file.'
+  read -r PM_TEAM ASC_ISSUER ASC_KEY_ID ASC_UPLOAD_KEY_ID bundle extra < "$ids"
+  [[ -z "$extra" && -n "$bundle" && "${PM_BUNDLE:-$bundle}" == "$bundle" ]] || fail 'Check setup.ids or use a new PM_KEYS directory.'
+  PM_BUNDLE=$bundle
+fi
+export PM_BUNDLE=${PM_BUNDLE:-app.eminogrande.passkeymanager}
 [[ "$PM_BUNDLE" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || fail 'Invalid bundle identifier.'
 if [[ "$1" == setup ]]; then
-  echo "Use your own terminal. Enter IDs only. Never paste a key or password."
-  echo "Apple membership and Team ID: https://developer.apple.com/account/"
-  echo "Team API keys and Issuer ID: https://appstoreconnect.apple.com/access/integrations/api"
-  echo "Download two team keys into ~/Downloads. Keep the provisioning key local."
-  read -r -p 'Apple Team ID: ' PM_TEAM
-  read -r -p 'Issuer UUID: ' ASC_ISSUER
-  read -r -p 'Admin provisioning key ID: ' ASC_KEY_ID
-  read -r -p 'Separate Developer upload key ID: ' ASC_UPLOAD_KEY_ID
+  if [[ ! -e "$ids" ]]; then
+    echo "Use your own terminal. Enter IDs only. Never paste a key or password."
+    page 'Apple membership and Team ID' https://developer.apple.com/account/
+    read -r -p 'Apple Team ID: ' PM_TEAM
+    page 'Team API keys and Issuer ID' https://appstoreconnect.apple.com/access/integrations/api
+    echo "Download two team keys into ~/Downloads. Keep the provisioning key local."
+    read -r -p 'Issuer UUID: ' ASC_ISSUER
+    read -r -p 'Admin provisioning key ID: ' ASC_KEY_ID
+    read -r -p 'Separate Developer upload key ID: ' ASC_UPLOAD_KEY_ID
+  fi
   export PM_TEAM ASC_ISSUER ASC_KEY_ID ASC_UPLOAD_KEY_ID
   [[ "$PM_TEAM" =~ ^[A-Z0-9]{10}$ && "$ASC_KEY_ID" != "$ASC_UPLOAD_KEY_ID" ]] || fail 'Check the Team ID and use separate API keys.'
+  [[ "$ASC_ISSUER" =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]] || fail 'Invalid Issuer UUID.'
   for id in "$ASC_KEY_ID" "$ASC_UPLOAD_KEY_ID"; do
     [[ "$id" =~ ^[A-Z0-9]{10}$ ]] || fail 'Invalid Apple key ID.'
     file="AuthKey_${id}.p8"
@@ -90,15 +133,31 @@ if [[ "$1" == setup ]]; then
   admin=$(public_key "$ASC_KEY_ID")
   upload=$(public_key "$ASC_UPLOAD_KEY_ID")
   [[ "$admin" != "$upload" ]] || fail 'Both files contain the same key. Use a separate upload key.'
-  echo "Registering $PM_BUNDLE and $PM_BUNDLE.provider on your Apple team."
+  echo "Registering $PM_BUNDLE and $PM_BUNDLE.provider on Apple team $PM_TEAM."
   ./ios/pm ids
-  echo 'App Groups: https://developer.apple.com/account/resources/identifiers/list'
-  echo 'New iOS app: https://appstoreconnect.apple.com/apps'
+  if [[ ! -e "$ids" ]]; then
+    (set -C; printf '%s\n' "$PM_TEAM $ASC_ISSUER $ASC_KEY_ID $ASC_UPLOAD_KEY_ID $PM_BUNDLE" > "$ids")
+    echo "IDs saved in $ids. Run ./ios/pm setup again to resume."
+  fi
+  if [[ -n "${PM_UNLOCK_DOMAIN:-}" ]]; then
+    association="$PM_KEYS/apple-app-site-association"
+    data='{"webcredentials":{"apps":["'"$PM_TEAM.$PM_BUNDLE"'"]}}'
+    if [[ ! -e "$association" && ! -L "$association" ]]; then
+      (set -C; printf '%s\n' "$data" > "$association")
+    fi
+    [[ -f "$association" && ! -L "$association" && $(cat "$association") == "$data" ]] || fail 'Check the saved association file.'
+    if [[ ! -e "$domain_file" ]]; then (set -C; printf '%s\n' "$PM_UNLOCK_DOMAIN" > "$domain_file"); fi
+    echo "Publish ONLY $association as application/json. Never serve the containing folder."
+    echo "The hosted build checks https://$PM_UNLOCK_DOMAIN/.well-known/apple-app-site-association without redirects."
+  fi
+  page 'App Groups' https://developer.apple.com/account/resources/identifiers/list
+  page 'New iOS app' https://appstoreconnect.apple.com/apps
   echo 'After assigning the same group to both IDs and creating the app, continue to signing.'
   read -r -p 'Create or reuse the distribution certificate and profiles? [y/N] ' reply
   [[ "$reply" == [Yy] ]] || exit 0
   ./ios/pm signing
-  echo "This stores the upload key, signing certificate and profiles in $repo (testflight)."
+  echo "Verify that $ASC_UPLOAD_KEY_ID is the Developer key and $ASC_KEY_ID is the Admin key."
+  echo "GitHub will store key $ASC_UPLOAD_KEY_ID, the signing key, password and profiles in $repo (testflight)."
   read -r -p 'Configure GitHub and submit an internal TestFlight build from main? [y/N] ' reply
   [[ "$reply" == [Yy] ]] || exit 0
   ./ios/pm configure
@@ -112,19 +171,24 @@ if [[ "$1" != configure ]]; then exec go run ./ios/ci/apple "$1"; fi
 [[ "$PM_TEAM" =~ ^[A-Z0-9]{10}$ ]] || fail 'Check PM_TEAM.'
 cd "$PM_KEYS"
 key="AuthKey_${ASC_KEY_ID}.p8"
-for file in "$key" distribution.p12 password.txt app.mobileprovision provider.mobileprovision; do
+for file in "$key" distribution.p12 password.txt "$app_profile" provider.mobileprovision; do
   [[ -s "$file" && ! -L "$file" && -f "$file" ]] || fail "Missing or invalid file $file"
 done
 openssl pkey -in "$key" -check -noout >/dev/null
 openssl pkcs12 -in distribution.p12 -passin file:password.txt -noout -legacy
 prepare_environment
+current=$(gh variable list --repo "$repo" --env testflight --json name,value --jq '.[]|select(.name=="PM_UNLOCK_DOMAIN")|.value')
+[[ -z "$current" || "$current" == "${PM_UNLOCK_DOMAIN:-}" ]] || fail 'Check the unlock domain already configured on GitHub.'
+if [[ -n "${PM_UNLOCK_DOMAIN:-}" ]]; then
+  gh variable set PM_UNLOCK_DOMAIN --body "$PM_UNLOCK_DOMAIN" --repo "$repo" --env testflight
+fi
 for name in PM_BUNDLE PM_TEAM ASC_KEY_ID ASC_ISSUER; do
   gh variable set "$name" --body "${!name}" --repo "$repo" --env testflight
 done
 secret() { gh secret set "$1" --repo "$repo" --env testflight; }
 secret ASC_P8 < "$key"
 secret PM_PASSWORD < password.txt
-base64 -w0 distribution.p12 | secret PM_P12
-base64 -w0 app.mobileprovision | secret PM_APP_PROFILE
-base64 -w0 provider.mobileprovision | secret PM_PROVIDER_PROFILE
+openssl base64 -A -in distribution.p12 | secret PM_P12
+openssl base64 -A -in "$app_profile" | secret PM_APP_PROFILE
+openssl base64 -A -in provider.mobileprovision | secret PM_PROVIDER_PROFILE
 echo "Configured $repo, testflight environment. Run ./ios/pm flight to upload."

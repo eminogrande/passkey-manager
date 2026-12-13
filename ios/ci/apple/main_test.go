@@ -62,6 +62,9 @@ func TestPortal(t *testing.T) {
 	signed := func(bundle string) string {
 		file := filepath.Join(temp, "profile.xml")
 		xml := "<plist><key>application-identifier</key><string>TEAM." + bundle + "</string><string>group." + p.base + "</string></plist>"
+		if p.associated && bundle == p.base {
+			xml = strings.Replace(xml, "</plist>", "<key>com.apple.developer.associated-domains</key><string>*</string></plist>", 1)
+		}
 		if err := os.WriteFile(file, []byte(xml), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -199,8 +202,26 @@ func TestPortal(t *testing.T) {
 	if !bytes.HasPrefix(sealed, []byte("-----BEGIN ENCRYPTED PRIVATE KEY-----")) {
 		t.Fatal("unencrypted private key")
 	}
+	p.associated = true
+	for range 2 {
+		if err := p.run("ids"); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.run("signing"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if posts != 11 || len(caps["B1"]) != 3 || len(caps["B2"]) != 2 ||
+		caps["B1"][2]["attributes"].(object)["capabilityType"] != "ASSOCIATED_DOMAINS" {
+		t.Fatal("expected only a new app capability and app profile")
+	}
+	for _, name := range []string{"app.mobileprovision", "app-domains.mobileprovision"} {
+		if _, err := os.Stat(filepath.Join(p.dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	certificates = nil
-	if err := p.run("signing"); err == nil || posts != 9 {
+	if err := p.run("signing"); err == nil || posts != 11 {
 		t.Fatal("replaced an unknown signing identity")
 	}
 }

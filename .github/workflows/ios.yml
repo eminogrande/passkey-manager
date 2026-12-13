@@ -2,7 +2,7 @@ name: iOS
 on:
   push:
     branches: [main, ios-testflight]
-    paths: ['ios/**', 'tests/demo/**', 'tests/loopback.py', 'android/assets/**', 'core/**', 'nostr/**', 'cmd/ios/**', 'internal/engine/**', 'go.mod', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'tests/ios-setup.sh', 'tests/demo/**', 'tests/loopback.py', 'android/assets/**', 'core/**', 'nostr/**', 'cmd/ios/**', 'internal/engine/**', 'go.mod', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:
       testflight:
@@ -49,6 +49,7 @@ jobs:
         run: |
           go version
           go test ./...
+          ./tests/ios-setup.sh
       - name: Compile Go for the simulator
         run: ./ios/ci/build.sh iphonesimulator go
       - name: Start a fresh iPhone simulator
@@ -75,6 +76,7 @@ jobs:
         env:
           PM_TEAM: ${{ vars.PM_TEAM }}
           PM_BUNDLE: ${{ vars.PM_BUNDLE }}
+          PM_UNLOCK_DOMAIN: ${{ vars.PM_UNLOCK_DOMAIN }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_ISSUER: ${{ vars.ASC_ISSUER }}
           ASC_P8: ${{ secrets.ASC_P8 }}

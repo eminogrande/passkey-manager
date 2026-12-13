@@ -40,6 +40,10 @@ for target in app provider; do
   security cms -D -i "$dir/$target.mobileprovision" -o "$dir/$target.plist"
 done
 python3 ios/ci/profiles.py "$dir"
+domain_args=()
+if [[ -n "${PM_UNLOCK_DOMAIN:-}" ]]; then
+  domain_args=("PM_UNLOCK_DOMAIN=$PM_UNLOCK_DOMAIN" "PM_APP_ENTITLEMENTS=$dir/App.entitlements")
+fi
 for target in app provider; do
   uuid=$(plutil -extract UUID raw "$dir/$target.plist")
   path="$profiles/$uuid.mobileprovision"
@@ -53,6 +57,7 @@ xcodebuild -quiet -project ios/PasskeyManager.xcodeproj -scheme PasskeyManager \
   -derivedDataPath "$dir/Derived" -archivePath "$dir/Manager.xcarchive" \
   "PM_GO_DIR=$dir/go" "PM_BUNDLE=$PM_BUNDLE" "DEVELOPMENT_TEAM=$PM_TEAM" \
   "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+  ${domain_args[@]+"${domain_args[@]}"} \
   CODE_SIGN_STYLE=Manual 'CODE_SIGN_IDENTITY=Apple Distribution' \
   "PM_APP_SPECIFIER=$(plutil -extract UUID raw "$dir/app.plist")" \
   "PM_PROVIDER_SPECIFIER=$(plutil -extract UUID raw "$dir/provider.plist")" archive
