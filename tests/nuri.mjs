@@ -63,8 +63,9 @@ function checkAuth(credential, rp) {
   return data;
 }
 
-function register(site) {
+function register(site, usePRF = true) {
   const req = registration(site);
+  if (!usePRF) delete req.options.extensions;
   const saved = call(req);
   assert.ok(saved.blob && saved.blob !== device.blob);
   device.blob = saved.blob;
@@ -77,8 +78,9 @@ function register(site) {
   assert.equal(key.asymmetricKeyType, 'ec');
   assert.equal(key.asymmetricKeyDetails.namedCurve, 'prime256v1');
   const extension = cred.clientExtensionResults.prf;
-  assert.equal(extension.enabled, true);
-  return {...site, id:cred.id, user:req.options.user.id, key, first:extension.results?.first};
+  if (usePRF) assert.equal(extension.enabled, true);
+  else assert.equal(extension, undefined);
+  return {...site, id:cred.id, user:req.options.user.id, key, first:extension?.results?.first};
 }
 
 function assertion(site, named, first, selected) {
@@ -150,3 +152,10 @@ for (const origin of ['https://evilnuri.com','https://app.nudi.com',
   call(assertion({...wallet,origin},false,salt), true);
 }
 console.log('PASS  Parent domains and site isolation verified, shared suffixes and lookalikes rejected');
+
+// A fresh host each run prevents site-specific exceptions from passing this test.
+const domain = randomBytes(10).toString('hex') + '.example';
+const plain = register({origin:'https://enroll.' + domain, rp:domain, label:'Test'}, false);
+check(plain, assertion({...plain,origin:'https://signin.' + domain},true));
+call(assertion({...plain,origin:'https://not' + domain},true),true);
+console.log('PASS  Random parent domain, ES256 registration and sign-in without extensions');

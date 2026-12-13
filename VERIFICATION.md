@@ -1,5 +1,13 @@
 # Verification record
 
+## Android 0.1.5 and one-way updates
+
+- Release APK built from [2654a74](https://github.com/eminogrande/passkey-manager/commit/2654a74). Android version code 6, same signing certificate as 0.1.4. APK Signature Scheme v3 and 16 KiB alignment verified. The APK contains neither the public demo assets nor the synthetic test activity.
+- The previous domain exception is gone. The [offline browser tests](tests/nuri.mjs) create a random parent domain on each run, enroll on one subdomain and authenticate on another without extensions. They also check PRF creation and reuse, allow lists, signatures and separation of FileKey and Nuri. Both directions passed with the APK’s ARM64 engine under QEMU and the iOS Swift bridge on Linux. Go tests cover private suffixes, wildcard rules and exceptions. The Android package and certificate checks passed. Host tests do not exercise live browser delivery.
+- The published Nuri wallet module tested in 0.1.4 passed again against the new engine with seven independently verified signatures. FileKey’s upstream code decrypted both 131,091-byte files after a loopback TLS transfer and rejected modified data. No wallet was opened and no real files or funds were used.
+- [Multi-relay tests](tests/multirelay.py) passed with either platform as the original publisher. Tests used local TLS servers, four acknowledgments with one unavailable relay, duplicate, stale and divergent snapshots, four stable PRF values, rejection of conflicting IDs, complete outage and rejection of reversed roles. Public relay acceptance and retention are unverified. A successful fetch means at least one authenticated snapshot was available. It cannot establish freshness or completeness.
+- Go race tests, vet and the native C bridge checks passed. See the [hosted Apple build](https://github.com/eminogrande/passkey-manager/actions/runs/49148808606) for the unsigned device build and simulator check. No physical iPhone, live Safari or TestFlight upload is covered here.
+
 ## Android 0.1.4 and the two web clients
 
 - On AOSP Android 14, the in-place 0.1.4 update retained the test vault and preferred provider. The installed APK digest matched the public download. Instrumentation intercepted the two normal launch intents and the two diagnostic intents before browser delivery. Brave Stable was targeted at `https://filekey.app/web/` or `https://app.nuri.com/` as selected. Both Nuri routes showed the empty-wallet warning. Selecting uninstalled Vanadium failed without dispatch.

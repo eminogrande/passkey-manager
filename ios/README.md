@@ -68,12 +68,12 @@ Configure creates a GitHub environment called [testflight](https://github.com/em
 
 ## Two-device acceptance test
 
-1. On iPhone, enable a passcode. Open Passkey Manager, tap **Try the FileKey demo**, verify the sample and save the encrypted file to Files. Open **Settings → General → AutoFill & Passwords** and enable Passkey Manager. Open [FileKey](https://filekey.app) in Safari and choose Passkey Manager through the passkey picker. Try decrypting `demo.txt.filekey`. The expected text includes “The same passkey opened this file.” The bundled key is public. This test checks the browser path, not private vault transfer.
-2. Exit the demo on both devices. Leave the iPhone without a private vault. On [Android](../README.md#try-a-fresh-vault-and-nostr-recovery), create a fresh test vault, enable the provider, create a FileKey passkey, encrypt a disposable file and reopen it. Save the recovery key privately. Publish the encrypted vault to a chosen compatible WSS relay and record the public key. Keep Android intact.
-3. On the fresh iPhone installation choose **Restore from Nostr**. Enter the same relay and 43-character recovery key. Verify the public key and entry match. Send only the encrypted file to the iPhone. In Safari use the restored credential through Passkey Manager and compare the plaintext. Create no replacement passkey. A matching public key alone cannot prove PRF preservation.
-4. For the reverse direction, encrypt another test file on the iPhone with that same credential. Open it on Android. To test a new iPhone-created passkey, publish from the iPhone and restore on a separate fresh Android installation. Preserve a working copy until verified.
+1. On Android, create a disposable passkey in [FileKey](https://filekey.app/web/) and encrypt a test file. Record the recovery key from the gear in Passkey Manager. Select **Sync with Nostr** and check the acknowledgment count. Keep the phone and original file.
+2. On a fresh iPhone installation, enable a passcode and turn on Passkey Manager in **Settings → General → AutoFill & Passwords**. Select **Restore from Nostr** before creating a vault. Use the 43-character recovery key. Leave the relay field blank to use all four defaults, or enter the same custom WSS relay used at publication.
+3. Verify the entries after unlocking. In Safari use the same FileKey credential and decrypt the Android test file. Encrypt another disposable file with it and open that file on Android.
+4. Add a second test passkey on Android. Publish again, then unlock the iPhone vault and choose **Fetch updates**. Check the new key and repeat the decryption. Passkeys created on the receiver stay local. For an iPhone as the original publisher, start with **Create test vault** and use **Back up to Nostr**. Use a separate fresh Android test profile as receiver.
 
-This version supports **manual snapshot transfer with one writer**. There is no background synchronization, merging, history or rollback protection. A relay can drop or replay an older valid backup. Both devices can overwrite each other's snapshots. The recovery key grants full access. The Nostr signer uses experimental variable-time arithmetic. Use disposable data only.
+Updates are manual and one-way. The recovery key grants full access. Relays can retain or withhold encrypted snapshots and return old copies. Never use real credentials, funds or irreplaceable data.
 
 ## What the automated checks cover
 

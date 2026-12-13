@@ -23,7 +23,7 @@ node "$project/tests/filekey.mjs" ./pmtool --verify-demo "$project/tests/demo" "
 
 The final command works offline after setup. It verifies enrollment, four assertion signatures, stable PRF output, stable Nostr identity, byte-for-byte recovery of self-encrypted and shared 131,091-byte files, rejection of tampered inputs, and migration from synthetic CXF with and without HMAC credentials. It opens the Android demo assets and checks the decrypted file against `tests/demo/demo.txt`.
 
-The shipped public demo has a SHA-256 digest of `5121e8499e90bec9ffcb804d67de2d383dee80dd9132913ebe07586a059b78d5` over its 32-byte WebAuthn PRF output. For a new disposable fixture, run `node "$project/tests/filekey.mjs" ./pmtool --make-demo fresh-demo` from the same scratch directory. New fixtures use random keys and will only work together with their own matching PKV and key.
+The historical public test fixture has a SHA-256 digest of `5121e8499e90bec9ffcb804d67de2d383dee80dd9132913ebe07586a059b78d5` over its 32-byte WebAuthn PRF output. For a new disposable fixture, run `node "$project/tests/filekey.mjs" ./pmtool --make-demo fresh-demo` from the same scratch directory. New fixtures use random keys and will only work together with their own matching PKV and key.
 
 To exercise two builds in one run, set `PM_SECOND_TOOL` to the second executable or an emulator wrapper. The script switches tools after file encryption. Each wrapper should pipe one JSON request on standard input and one JSON reply on standard output. For our cross-architecture run, the first process was the x86-64 APK payload and the second was the ARM64 APK payload under QEMU user emulation. Both used Linux ELF loaders. This checks the payloads independently of Android system services.
 
@@ -45,7 +45,7 @@ cat relay.log
 
 The test runner can switch executables for the second device by setting PM_SECOND_TOOL to a program that accepts JSON on stdin and returns a single JSON response on stdout. For emulator testing, extract lib/x86_64/libpm.so from the signed APK and push it and the public stub.pem to a fresh Android test emulator. Use `adb reverse tcp:PORT tcp:PORT` with the local relay port. Pass a wrapper as PM_SECOND_TOOL that runs the pushed executable using `adb shell -T` with PM_RELAY_IP=127.0.0.1 and SSL_CERT_FILE set to the emulator path of the public stub.pem. Remove the test port mapping afterwards. No device-wide certificates or trust changes are needed.
 
-The separate internal `PROBE=1` APK can exercise a real framework request using synthetic FileKey options. Set a screen lock and enable the provider on a fresh emulator. Use `adb shell am start -n app.passkey.manager/.Probe --es mode get` in public demo mode, or use mode `create` after creating an empty vault. This client deliberately impersonates a test RP within its own app. It is excluded from the phone build.
+The separate internal `PROBE=1` APK can exercise a real framework request using synthetic FileKey options. Set a screen lock and enable the provider on a fresh emulator. Use `adb shell am start -n app.passkey.manager/.Probe` to exercise first save and two assertions with distinct challenges, ES256 signature verification and matching PRF results. This client deliberately impersonates a test RP within its own app. It is excluded from the phone build.
 
 ### Exercise the iOS Swift bridge on the receiving side
 
@@ -64,7 +64,7 @@ The loopback test now hands the recovery key to the Swift adapter. The Android 0
 
 ### Isolate Android browser routing
 
-Use a disposable Android test profile with a screen lock, an initialized test vault and Passkey Manager selected as the preferred provider. This probe asks for a localhost registration using the same algorithm list, resident key, user verification and timeout as FileKey. **Cancel at the picker.** The provider requires HTTPS for final approval. This probe cannot register for FileKey or verify encryption.
+Use a disposable Android test profile with a screen lock, Passkey Manager selected as the preferred provider. This probe asks for a localhost registration using the same algorithm list, resident key, user verification and timeout as FileKey. **Cancel at the picker.** The provider requires HTTPS for final approval. This probe cannot register for FileKey or verify encryption.
 
 ```sh
 adb reverse tcp:18914 tcp:18914
@@ -96,3 +96,7 @@ python3 tests/multirelay.py "$scratch/pmtool"
 ```
 
 Optionally supply a second executable as the last argument or via `PM_SECOND_TOOL`. Only the original device publishes. A restored device pulls a mixture of stale and divergent snapshots while retaining its own additional credential. The test checks the original four PRF outputs, deduplication, partial and complete outages, rejected publisher/receiver role reversals, and failure on conflicting IDs. To exercise the Swift bridge, pass the `pm-swift` executable built above as the receiver.
+
+### Offline public suffix data
+
+The [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat) is MPL 2.0 data, pinned to the revision in `core/public_suffix_list.dat`. The input SHA-256 for this revision is `d4013c3b181b0b51b7e31f310043a3115677328f538bdce5ebddde4e6374215b`. To review a refresh, save the official list and run `python3 tests/suffixes.py < public_suffix_list.dat > core/public_suffix_list.dat`, review the changes and run `go test ./core`. Single-label parent domains are already refused by the engine. All multi-label ICANN and private rules, wildcards and exceptions are retained. The build and app perform no list downloads.
