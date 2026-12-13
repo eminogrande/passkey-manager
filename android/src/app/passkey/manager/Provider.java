@@ -38,9 +38,10 @@ public final class Provider extends CredentialProviderService {
             CancellationSignal cancel,
             OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException> out) {
         BeginCreateCredentialResponse.Builder response = new BeginCreateCredentialResponse.Builder();
-        if (TYPE.equals(request.getType()) && !cancel.isCanceled() && Bridge.exists(this)) {
+        // Offer the first save too. Only an approved, verified create may
+        // initialize a vault. This discovery callback never touches its keys.
+        if (TYPE.equals(request.getType()) && !cancel.isCanceled()) {
             response.addCreateEntry(new CreateEntry(entry(null)));
-            Handoff.mark(true, Handoff.Stage.OFFERED);
         }
         out.onResult(response.build());
     }
@@ -49,14 +50,13 @@ public final class Provider extends CredentialProviderService {
             CancellationSignal cancel,
             OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException> out) {
         BeginGetCredentialResponse.Builder response = new BeginGetCredentialResponse.Builder();
-        if (!Bridge.exists(this) && !Bridge.demo(this)) {
+        if (!Bridge.exists(this)) {
             out.onResult(response.build());
             return;
         }
         for (BeginGetCredentialOption option : request.getBeginGetCredentialOptions()) {
             if (TYPE.equals(option.getType()) && !cancel.isCanceled()) {
                 response.addCredentialEntry(new CredentialEntry(option, entry(option.getId())));
-                Handoff.mark(false, Handoff.Stage.OFFERED);
                 break;
             }
         }
@@ -81,15 +81,15 @@ public final class Provider extends CredentialProviderService {
         String prefix = "androidx.credentials.provider."
                 + (create ? "createEntry" : "credentialEntry") + ".SLICE_HINT_";
         if (create) {
-            b.addText("Passkey Manager · Test only", null, singletonList(prefix + "USER_PROVIDER_ACCOUNT_NAME"));
+            b.addText("Passkey Manager", null, singletonList(prefix + "USER_PROVIDER_ACCOUNT_NAME"));
             b.addText("false", null, singletonList(prefix + "AUTO_SELECT_ALLOWED"));
         } else {
             b.addText(optionId, null, singletonList(prefix + "OPTION_ID"));
             b.addText(getPackageName(), null, singletonList(prefix + "DEDUPLICATION_ID"));
             b.addText("false", null, singletonList(prefix + "IS_DEFAULT_ICON_PREFERRED"));
             b.addText("Passkey", null, singletonList(prefix + "TYPE_DISPLAY_NAME"));
-            b.addText("Passkey Manager · Test only", null, singletonList(prefix + "USER_NAME"));
-            b.addText("Choose an account after unlocking", null,
+            b.addText("Passkey Manager", null, singletonList(prefix + "USER_NAME"));
+            b.addText("Verify with your device", null,
                     singletonList(prefix + "CREDENTIAL_TYPE_DISPLAY_NAME"));
             b.addText("false", null, singletonList(prefix + "AUTO_ALLOWED"));
         }

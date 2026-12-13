@@ -1,0 +1,5 @@
+<resources>
+    <string name="ready">Save and use passkeys directly in your browser.</string>
+    <string name="disabled">Turn on Passkey Manager in Settings → Android provider.</string>
+    <string name="check_provider">Save and use passkeys in your browser. Check Android provider in Settings if the picker doesn’t appear.</string>
+</resources>

@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 )
 
@@ -200,6 +201,35 @@ func List(vault []byte) ([]Entry, error) {
 		out = append(out, Entry{ID: c.ID, RP: c.RP, Name: c.Name, PRF: c.Extensions.HMAC != nil, UserHandle: c.User})
 	}
 	return out, nil
+}
+
+// Merge appends unseen passkeys in incoming order. A shared ID must match
+// every field, including the private key and both HMAC credentials.
+func Merge(vault, incoming []byte) ([]byte, error) {
+	local, err := load(vault)
+	if err != nil {
+		return nil, err
+	}
+	remote, err := load(incoming)
+	if err != nil {
+		return nil, err
+	}
+
+	byID := make(map[string]credential, len(local.Credentials))
+	for _, c := range local.Credentials {
+		byID[c.ID] = c
+	}
+	for _, c := range remote.Credentials {
+		if old, ok := byID[c.ID]; !ok {
+			local.Credentials = append(local.Credentials, c)
+		} else if !reflect.DeepEqual(old, c) {
+			return nil, errors.New("conflicting passkeys share a credential ID")
+		}
+	}
+	if len(local.Credentials) == len(byID) {
+		return append([]byte(nil), vault...), nil
+	}
+	return local.save()
 }
 
 // ImportCXF accepts a passkey dictionary, item, account or exchange payload.

@@ -95,11 +95,11 @@ console.log('PASS  FileKey WebAuthn enrollment, PRF and encryption ('+plaintext.
 const port=process.env.PM_LOCAL_TEST_PORT;
 assert(!port || /^[0-9]{1,5}$/.test(port));
 const relay='wss://localhost:'+port+'/demo';
-if(port) assert.equal(call({...device,op:'backup',relay}).pubkey,nostrA);
+if(port) assert.equal(call({...device,op:'backup',relays:[relay]}).pubkey,nostrA);
 device={root:deviceA.root};
 // Two-process interoperability can also be exercised across architectures.
 if(process.env.PM_SECOND_TOOL) tool=resolve(process.env.PM_SECOND_TOOL);
-device.blob=port?call({...device,op:'restore',relay}).blob:deviceA.blob;
+device.blob=port?call({...device,op:'restore',relays:[relay]}).blob:deviceA.blob;
 assert.equal(device.blob,deviceA.blob);
 if(port) console.log('PASS  transferred encrypted PKV through local Nostr test relay');
 assert.equal(call({...device,op:'identity'}).pubkey,nostrA);

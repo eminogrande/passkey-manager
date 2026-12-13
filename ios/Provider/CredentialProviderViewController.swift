@@ -56,7 +56,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private var context: LAContext?
     private var finished = false
     private var verifiedAt: TimeInterval = 0
-    private var demo = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -101,7 +100,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         for subview in stack.arrangedSubviews { subview.removeFromSuperview() }
         text("PASSKEY MANAGER", .caption1, .secondaryLabel)
         text(title, .title1)
-        if demo { text("Public demo • Anyone can use this key. Open only the sample file.", .headline, .systemRed) }
     }
 
     private func button(_ title: String, primary: Bool = true, tap: @escaping () -> Void) {
@@ -230,28 +228,32 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         begin(rp, hash, registering: nil, prf: prf != nil) { [weak self] in
             self?.call(["op": "list"]) { [weak self] reply in
                 guard let self = self, let entries = reply["entries"] as? [Object] else { throw Invalid.response }
-                self.page("Choose a passkey")
-                self.text(rp, .headline)
-                var matches = 0
+                var matches: [(id: Data, handle: Data, input: Input?, name: String)] = []
                 for row in entries where row["rp"] as? String == rp {
                     let id = try decoded(row["id"])
                     guard allowed.isEmpty || allowed.contains(id) else { continue }
                     let values = prf?.perCredentialInputValues?[id] ?? prf?.inputValues
-                    if rp == "filekey.app" && values == nil { continue }
                     guard values == nil || row["prf"] as? Bool == true else { continue }
-                    let handle = try decoded(row["userHandle"])
                     let name = labelText(row["name"] as? String ?? "Passkey")
-                    matches += 1
-                    self.button("\(name)  ·  \(encoded(id).prefix(8))") { [weak self] in
-                        self?.assertion(rp, hash, id, handle, values)
+                    matches.append((id, try decoded(row["userHandle"]), values, name))
+                }
+                guard let first = matches.first else {
+                    self.problem("No matching passkey was found for \(rp).", .credentialIdentityNotFound)
+                    return
+                }
+                // The user already confirmed the RP and verified locally in begin().
+                if matches.count == 1 {
+                    self.assertion(rp, hash, first.id, first.handle, first.input)
+                    return
+                }
+                self.page("Choose a passkey")
+                self.text(rp, .headline)
+                for match in matches {
+                    self.button("\(match.name)  ·  \(encoded(match.id).prefix(8))") { [weak self] in
+                        self?.assertion(rp, hash, match.id, match.handle, match.input)
                     }
                 }
-                if matches == 0 {
-                    self.problem("No matching passkey was found for \(rp). Encryption requires its original PRF secret.",
-                                 .credentialIdentityNotFound)
-                } else {
-                    self.cancelButton()
-                }
+                self.cancelButton()
             }
         }
     }
@@ -277,29 +279,18 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     private func begin(_ rp: String, _ hash: Data, registering account: String?,
                        prf: Bool, approved: @escaping () -> Void) {
-        demo = Vault.isDemo
         guard hash.count == 32, rp.utf8.count <= 253, rp.contains("."),
               rp.range(of: "^[a-z0-9.-]+$", options: .regularExpression) != nil else {
             cancel(.failed); return
         }
-        if !prf && (rp == "filekey.app" || (rp == "nuri.com" && account != nil)) {
-            problem("Passkey encryption support is required here. The system did not send a PRF request.")
-            return
-        }
-        guard !demo || (account == nil && rp == "filekey.app" && prf) else {
-            problem("The demo only opens the FileKey sample. Exit the demo to create a new test passkey.")
-            return
-        }
+        guard !Vault.isDemo else { problem("Exit public demo in Passkey Manager."); return }
         page(account == nil ? "Use a passkey?" : "Save a passkey?")
         text(rp, .title2)
-        if rp == "nuri.com" {
-            text("Experimental provider. Use an empty test wallet only. Never use it to protect funds.", .headline, .systemRed)
-        } else if !demo {
-            text("Test build. Use disposable accounts and files only.", .headline, .systemRed)
-        }
+        text("Test data only. Never use this build to protect funds.", .headline, .systemRed)
         if let account = account { text(labelText(account), .headline) }
+        else { text("If only one passkey matches, verification will use it automatically.", .body) }
         if prf { text("This request includes passkey encryption support (PRF).", .body) }
-        button(account == nil ? "Verify and choose" : "Verify and save") { [weak self] in
+        button(account == nil ? "Verify and use" : "Verify and save") { [weak self] in
             guard let self = self, self.context == nil else { return }
             let auth = LAContext()
             self.context = auth
@@ -345,9 +336,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         guard !finished, let auth = context,
               ProcessInfo.processInfo.systemUptime - verifiedAt < 60 else { cancel(.userCanceled); return }
         page("Working…")
-        let payload = request.merging(["expectedDemo": demo]) { _, new in new }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try Vault.call(payload, context: auth) }
+            let result = Result { try Vault.call(request, context: auth) }
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, !self.finished, self.context === auth else { return }
                 do {

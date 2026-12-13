@@ -136,9 +136,17 @@ for (const [a,b] of [[wallet,file],[file,wallet]]) {
   call(assertion({...a,id:b.id},true,salt), true); // foreign ID in allowCredentials
   call(assertion({...a,origin:b.origin},false,salt), true); // wrong browser origin for RP
 }
-for (const origin of ['https://unapproved.nuri.com','https://nested.app.nuri.com',
+for (const origin of ['https://login.nuri.com','https://nested.app.nuri.com']) {
+  assert.equal(check(wallet, assertion({...wallet,origin},false,salt)), wallet.first);
+}
+const generic = register({origin:'https://login.service.example.co.uk',rp:'example.co.uk',label:'Disposable test'});
+check(generic, assertion({...generic,origin:'https://shop.example.co.uk'},true));
+for (const rp of ['co.uk','github.io','pages.dev','one.ck']) {
+  call(registration({origin:'https://tenant.'+rp,rp,label:'Invalid parent'}),true);
+}
+for (const origin of ['https://evilnuri.com','https://app.nudi.com',
                       'https://app.nuri.com.example','http://app.nuri.com']) {
   call(registration({...nuri,origin}), true);
   call(assertion({...wallet,origin},false,salt), true);
 }
-console.log('PASS  FileKey/Nuri isolation, unapproved subdomains, lookalike and insecure origins rejected');
+console.log('PASS  Parent domains and site isolation verified, shared suffixes and lookalikes rejected');

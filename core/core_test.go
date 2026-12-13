@@ -258,7 +258,7 @@ func TestCXFFileKey(t *testing.T) {
 
 func TestSelectionAndRejections(t *testing.T) {
 	v, alice := register(t, nil)
-	for _, bad := range []string{"http://filekey.app", "https://evil.example", "https://filekey.app.evil.test", "https://sub.filekey.app", "https://evil.test@filekey.app", "https://filekey.app:65536", "https://filekey.app/#x", "android:apk-key-hash:x"} {
+	for _, bad := range []string{"http://filekey.app", "https://evil.example", "https://filekey.app.evil.test", "https://evil.test@filekey.app", "https://filekey.app:65536", "https://filekey.app/#x", "android:apk-key-hash:x"} {
 		if _, err := Get(v, getJSON(), bad, nil); err == nil {
 			t.Fatalf("accepted %s", bad)
 		}

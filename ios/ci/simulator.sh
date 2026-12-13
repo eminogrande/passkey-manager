@@ -51,7 +51,7 @@ relay=$!
 for i in {1..50}; do [[ -s "$dir/relay.log" ]] && break; sleep 0.1; done
 port=$(head -n1 "$dir/relay.log")
 [[ "$port" =~ ^[0-9]+$ ]]
-xcrun simctl launch "$udid" "$bundle" --pm-smoke --pm-port "$port"
+SIMCTL_CHILD_PM_RELAY_IP=127.0.0.1 xcrun simctl launch "$udid" "$bundle" --pm-smoke --pm-port "$port"
 container=$(xcrun simctl get_app_container "$udid" "$bundle" data)
 for i in {1..60}; do
   if [[ -f "$container/Documents/pm-smoke-ok" ]] && grep -qx OK "$container/Documents/pm-smoke-ok"; then

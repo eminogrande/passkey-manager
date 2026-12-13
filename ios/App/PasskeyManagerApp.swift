@@ -26,7 +26,7 @@ struct PasskeyManagerApp: App {
 }
 
 private enum Page: Hashable {
-    case loading, start, demo, locked, vault, backup, restore, identity, recovery
+    case loading, start, demo, locked, vault, backup, restore, pull, identity, recovery
 }
 
 private struct Account: Identifiable, Sendable {
@@ -52,7 +52,7 @@ private struct Account: Identifiable, Sendable {
 private enum AppFailure: Error { case invalidResult, sampleMismatch, invalidFile }
 
 private enum ResultScreen: Sendable {
-    case start, demo, verified, locked(String), vault([Account], String), identity(String), recovery(String)
+    case start, demo, locked(String), vault([Account], Bool, String), identity(String), recovery(String)
 }
 
 private func web64(_ data: Data) -> String {
@@ -86,7 +86,7 @@ private func runSmoke() throws {
             throw AppFailure.sampleMismatch
         }
         let restored = try Engine.call(["op": "restore", "root": root,
-            "relay": "wss://127.0.0.1:\(port)/demo"])
+            "relays": ["wss://127.0.0.1:\(port)/demo"]])
         guard let snapshot = restored["blob"] as? String, snapshot == blob else {
             throw AppFailure.sampleMismatch
         }
@@ -110,7 +110,6 @@ private func runSmoke() throws {
     }
     try Data("OK".utf8).write(to: marker, options: .atomic)
 }
-#endif
 
 private func checkSample(using call: ([String: Any]) throws -> [String: Any]) throws {
     let first = web64(Data(SHA256.hash(data: Data("FILEKEY-v1/prf-input/identity".utf8))))
@@ -119,7 +118,7 @@ private func checkSample(using call: ([String: Any]) throws -> [String: Any]) th
         "challenge": web64(SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }),
         "extensions": ["prf": ["eval": ["first": first]]]
     ]
-    let result = try call(["op": "get", "expectedDemo": true,
+    let result = try call(["op": "get",
                            "origin": "https://filekey.app", "options": options])
     guard let credential = result["response"] as? [String: Any],
           let extensions = credential["clientExtensionResults"] as? [String: Any],
@@ -133,21 +132,23 @@ private func checkSample(using call: ([String: Any]) throws -> [String: Any]) th
     else { throw AppFailure.sampleMismatch }
 }
 
+#endif
+
 // Keep JSON and private material on the worker. Only explicit display values leave it.
 private enum Command: Sendable {
-    case status, setDemo(Bool), check, create, list, identity, recovery
-    case backup(String), restore(String, String), importFile(URL)
+    case status, exitDemo, create, list, identity, recovery
+    case backup([String]), restore([String], String), pull([String]), importFile(URL)
 
     var reason: String? {
         switch self {
-        case .status, .setDemo: return nil
-        case .check: return "Check the public FileKey sample."
+        case .status, .exitDemo: return nil
         case .create: return "Create a test vault on this device."
         case .list: return "View your test passkeys."
         case .identity: return "Show your Nostr public key."
         case .recovery: return "Reveal the recovery key for this vault."
-        case .backup: return "Publish the encrypted vault to your chosen relay."
-        case .restore: return "Restore this vault from your chosen relay."
+        case .backup: return "Publish this encrypted vault to Nostr."
+        case .restore: return "Restore this vault from Nostr."
+        case .pull: return "Fetch passkeys from the original device’s Nostr backup."
         case .importFile: return "Import test passkeys into this vault."
         }
     }
@@ -156,28 +157,25 @@ private enum Command: Sendable {
         func call(_ op: String, _ fields: [String: Any] = [:]) throws -> [String: Any] {
             var request = fields
             request["op"] = op
-            request["expectedDemo"] = false
             return try Vault.call(request, context: context)
         }
-        func accounts(_ result: [String: Any]) throws -> [Account] {
-            guard let entries = result["entries"] as? [[String: Any]] else { throw AppFailure.invalidResult }
-            return try entries.map(Account.init)
+        func vault(_ result: [String: Any], message: String = "") throws -> ResultScreen {
+            guard let entries = result["entries"] as? [[String: Any]],
+                  let restored = result["restored"] as? Bool else { throw AppFailure.invalidResult }
+            return .vault(try entries.map(Account.init), restored, message)
         }
         switch self {
         case .status:
             if Vault.isDemo { return .demo }
             return Vault.exists ? .locked("") : .start
-        case .setDemo(let enabled):
-            try Vault.setDemo(enabled)
-            return enabled ? .demo : .start
-        case .check:
-            try checkSample { try Vault.call($0, context: context) }
-            return .verified
+        case .exitDemo:
+            try Vault.exitDemo()
+            return .start
         case .create:
             _ = try call("init")
             return .locked("Vault created. Unlock it and write down the recovery key before your first backup.")
         case .list:
-            return .vault(try accounts(call("list")), "")
+            return try vault(call("list"))
         case .identity:
             guard let value = try call("identity")["pubkey"] as? String, value.count == 64
             else { throw AppFailure.invalidResult }
@@ -186,12 +184,19 @@ private enum Command: Sendable {
             guard let value = try call("recovery")["root"] as? String, value.utf8.count == 43
             else { throw AppFailure.invalidResult }
             return .recovery(value)
-        case .backup(let address):
-            _ = try call("backup", ["relay": address])
-            return .locked("The relay accepted the encrypted snapshot. Keep its address with your recovery instructions.")
-        case .restore(let address, let key):
-            _ = try call("restore", ["relay": address, "root": key])
+        case .backup(let addresses):
+            let response = try call("backup", ["relays": addresses])
+            guard let count = response["accepted"] as? Int, count > 0, count <= addresses.count
+            else { throw AppFailure.invalidResult }
+            let status = addresses.count == 1 ? "The relay accepted your backup."
+                : "Backup accepted by \(count) of \(addresses.count) Nostr relays."
+            return .locked(status + " Check it on your other device.")
+        case .restore(let addresses, let key):
+            _ = try call("restore", ["relays": addresses, "root": key])
             return .locked("Vault restored. Unlock and check that the latest passkeys are present.")
+        case .pull(let addresses):
+            _ = try call("pull", ["relays": addresses])
+            return .locked("Checked for updates. Unlock to review your passkeys.")
         case .importFile(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -203,8 +208,8 @@ private enum Command: Sendable {
             guard var data = try file.read(upToCount: limit + 1), !data.isEmpty, data.count <= limit
             else { throw AppFailure.invalidFile }
             defer { data.resetBytes(in: 0..<data.count) }
-            let entries = try accounts(call("import", ["cxf": web64(data)]))
-            return .vault(entries, "Imported. Check PRF support before relying on an old encrypted file.")
+            return try vault(call("import", ["cxf": web64(data)]),
+                             message: "Imported. Check PRF support before relying on an old encrypted file.")
         }
     }
 }
@@ -220,7 +225,7 @@ private struct ManagerScreen: View {
     @State private var recovery = ""
     @State private var message = ""
     @State private var failure = ""
-    @State private var verified = false
+    @State private var restored = false
     @State private var context: LAContext?
     @State private var session = UUID()
     @State private var choosing = false
@@ -267,7 +272,7 @@ private struct ManagerScreen: View {
             let current = session
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             guard current == session, context == nil else { return }
-            if [.vault, .backup, .identity, .recovery].contains(page) { lock() }
+            if [.vault, .backup, .pull, .identity, .recovery].contains(page) { lock() }
             if page == .restore { recovery = "" }
         }
         .confirmationDialog("Import a disposable CXF file?", isPresented: $confirmImport, titleVisibility: .visible) {
@@ -284,37 +289,22 @@ private struct ManagerScreen: View {
         switch page {
         case .loading: ProgressView("Checking vault…")
         case .start:
-            heading("Your passkeys", "Open the shared FileKey sample or create a test vault with its own local passkey.")
-            primary("Try the FileKey demo", "play.fill") { run(.setDemo(true)) }
-            group {
-                action("Create test vault", "plus.circle") { run(.create) }
-                Divider()
-                action("Restore from Nostr", "arrow.down.circle") { navigate(.restore) }
-            }
+            heading("Your passkeys", "Create a vault here, or restore one you backed up on another device.")
+            primary("Create test vault", "plus.circle") { run(.create) }
+            action("Restore from Nostr", "arrow.down.circle") { navigate(.restore) }
             testWarning
         case .demo:
-            heading("FileKey demo", "Check the public test passkey, then try the encrypted sample in Safari.")
-            note("Anyone can use this key. Only open the supplied demo file.", icon: "person.2.fill", warning: true)
-            primary(verified ? "Check again" : "Check demo passkey", "checkmark.shield") { run(.check) }
-            group {
-                if let file = Bundle.main.url(forResource: "demo.txt", withExtension: "filekey") {
-                    ShareLink(item: file) { row("Save encrypted sample", "square.and.arrow.up") }
-                } else { Text("Sample missing from app bundle.").foregroundStyle(.secondary) }
-                Divider()
-                enableProvider
-                Divider()
-                openFileKey
-            }
-            Text("Choose Save to Files. In Settings, turn on Passkey Manager under General → AutoFill & Passwords. In FileKey, open demo.txt.filekey and select the public demo passkey.")
-                .font(.footnote).foregroundStyle(.secondary)
-            Button("Exit demo") { run(.setDemo(false)) }.frame(maxWidth: .infinity, minHeight: 44)
+            heading("Public demo", "Exit the old demo to create or restore your own test vault.")
+            primary("Exit demo", "arrow.right.circle") { run(.exitDemo) }
         case .locked:
             heading("Vault locked", "Verify with this device to view passkeys and manage your backup.")
             primary("Unlock vault", "lock.open") { run(.list) }
-            browserSites
+            enableProvider
             testWarning
         case .vault:
-            heading("Passkeys", accounts.isEmpty ? "Enable Passkey Manager in Settings, then create a disposable passkey in your browser." : "Back up after each change. This test vault locks after one minute.")
+            heading("Passkeys", restored
+                    ? "Fetch updates here after you back up on the original device. Passkeys created or imported here stay on this device."
+                    : "Enable Passkey Manager in Settings. Back up here after each change, then fetch updates on your other device.")
             if !accounts.isEmpty {
                 LazyVStack(spacing: 10) {
                     ForEach(accounts) { account in
@@ -330,8 +320,12 @@ private struct ManagerScreen: View {
                     }
                 }
             }
-            browserSites
-            primary("Back up to Nostr", "arrow.up.circle") { navigate(.backup) }
+            enableProvider
+            if restored {
+                primary("Fetch updates", "arrow.down.circle") { navigate(.pull) }
+            } else {
+                primary("Back up to Nostr", "arrow.up.circle") { navigate(.backup) }
+            }
             group {
                 action("Nostr public key", "person.crop.circle") { run(.identity) }
                 Divider()
@@ -352,76 +346,72 @@ private struct ManagerScreen: View {
             }
             Text("This screen locks after one minute.").font(.footnote).foregroundStyle(.secondary)
             primary("Done and lock", "lock") { lock() }
-        case .backup, .restore: relayForm
+        case .backup, .restore, .pull: relayForm
         }
     }
 
     private var relayForm: some View {
+        let publish = page == .backup
         let restore = page == .restore
         let address = relay.trimmingCharacters(in: .whitespacesAndNewlines)
+        let addresses = address.isEmpty ? Vault.defaultRelays : [address]
+        let action = publish ? "Publish encrypted backup" : (restore ? "Restore vault" : "Fetch updates")
         return VStack(alignment: .leading, spacing: 18) {
-            heading(restore ? "Restore vault" : "Encrypted backup",
-                    restore ? "Enter your original relay address and 43-character recovery key." :
-                    "Save your recovery key first. Publishing replaces the current snapshot. Back up from one device only.")
-            group {
-                Text("Nostr relay").font(.subheadline.bold())
-                TextField("wss://relay.example", text: $relay)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .frame(minHeight: 44)
-                if restore {
-                    Divider()
+            if publish {
+                heading("Encrypted backup", "Write down your recovery key first. Publishing replaces your previous snapshot on the selected relays.")
+            } else if restore {
+                heading("Restore vault", "Use the original device’s 43-character recovery key. This device can fetch updates but cannot publish.")
+            } else {
+                heading("Fetch updates", "Add passkeys from the original device’s backup. Passkeys created here stay local.")
+            }
+            if restore {
+                group {
                     SecureField("Recovery key", text: $recovery)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().frame(minHeight: 44)
                 }
             }
-            note(restore ? "The relay can see your IP and public identity. It can also return an older backup." :
-                    "The relay sees your IP, public identity, size and time. The encrypted snapshot may remain public indefinitely or disappear.",
+            group {
+                Text("Nostr relays").font(.subheadline.bold())
+                TextField("Optional custom wss:// relay", text: $relay)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .frame(minHeight: 44)
+                Text("Leave this empty for the four defaults. Use the same selection on both devices.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Divider()
+                Text(verbatim: addresses.joined(separator: "\n"))
+                    .font(.footnote.monospaced()).fixedSize(horizontal: false, vertical: true)
+            }
+            note(publish
+                 ? "Relays see your IP address, public key, backup size and time. The encrypted vault may remain public indefinitely or disappear."
+                 : "Relays see your IP address and public key. They can withhold updates or return older backups.",
                  icon: "network", warning: true)
-            primary(restore ? "Restore vault" : "Publish encrypted backup",
-                    restore ? "arrow.down.circle" : "arrow.up.circle") {
-                guard let parts = URLComponents(string: address), parts.scheme == "wss",
-                      parts.host?.isEmpty == false, parts.user == nil, parts.password == nil,
-                      parts.fragment == nil else {
-                    failure = "Enter a secure relay address beginning with wss://."
+            primary(action, publish ? "arrow.up.circle" : "arrow.down.circle") {
+                guard Vault.validRelays(addresses) else {
+                    failure = "Enter a secure wss:// relay address or leave the field empty."
                     return
                 }
                 if restore {
                     let key = recovery.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard key.utf8.count == 43, key.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
-                    else { failure = "Check all 43 characters in the recovery key."; return }
+                    guard key.utf8.count == 43 else { failure = "Check all 43 characters in the recovery key."; return }
                     recovery = ""
-                    run(.restore(address, key))
-                } else { run(.backup(address)) }
+                    run(.restore(addresses, key))
+                } else if publish {
+                    run(.backup(addresses))
+                } else {
+                    run(.pull(addresses))
+                }
             }
             Button("Cancel") { lock() }.frame(maxWidth: .infinity, minHeight: 44)
         }
     }
 
     private var testWarning: some View {
-        note("Experimental build. Use disposable test data only. A device passcode is required.", icon: "flask", warning: true)
+        note("Test data only. Never use this build to protect funds. A device passcode is required.", icon: "flask", warning: true)
     }
 
     private var enableProvider: some View {
         action("Open AutoFill settings", "gearshape") {
             ASSettingsHelper.openCredentialProviderAppSettings(completionHandler: nil)
-        }
-    }
-
-    private var browserSites: some View {
-        group {
-            enableProvider
-            Divider()
-            openFileKey
-            Divider()
-            Link(destination: URL(string: "https://app.nuri.com/")!) {
-                row("Open Nuri · Empty test wallet only", "safari")
-            }
-        }
-    }
-
-    private var openFileKey: some View {
-        Link(destination: URL(string: "https://filekey.app/web/")!) {
-            row("Open FileKey", "safari")
         }
     }
 
@@ -480,7 +470,7 @@ private struct ManagerScreen: View {
         recovery = ""
         message = ""
         failure = ""
-        verified = false
+        restored = false
         confirmImport = false
         choosing = false
     }
@@ -519,12 +509,12 @@ private struct ManagerScreen: View {
                 switch result {
                 case .start: page = .start
                 case .demo: page = .demo
-                case .verified:
-                    page = .demo
-                    verified = true
-                    message = "Passkey verified. Its PRF matches the encrypted sample."
                 case .locked(let text): page = .locked; message = text
-                case .vault(let entries, let text): page = .vault; accounts = entries; message = text
+                case .vault(let entries, let receiver, let text):
+                    page = .vault
+                    accounts = entries
+                    restored = receiver
+                    message = text
                 case .identity(let key): page = .identity; value = key
                 case .recovery(let key): page = .recovery; value = key
                 }
@@ -536,8 +526,8 @@ private struct ManagerScreen: View {
                     }
                 } else if let e = error as? Vault.Failure {
                     failure = e.localizedDescription
-                } else if let issue = error as? AppFailure, case .sampleMismatch = issue {
-                    failure = "The demo key did not match. Check that the correct sample is bundled."
+                } else if [.backup, .pull, .restore].contains(page) {
+                    failure = "Could not confirm the operation. Check your connection, relay selection and recovery key."
                 } else if case Command.importFile = command {
                     failure = "Choose a valid, disposable CXF JSON file up to 1 MiB."
                 } else {

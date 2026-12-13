@@ -9,8 +9,8 @@ final class BrowserTrust {
     static final String VANADIUM = "app.vanadium.browser";
     static final String BRAVE = "com.brave.browser";
 
-    // An explicit parent RP exception is safer than trusting arbitrary
-    // subdomains or trying to approximate the public suffix list.
+    // Preliminary check before consent. The Go engine also checks the
+    // public suffix list before creating a credential or signing anything.
     static boolean permitsRP(String origin, String rp) {
         try {
             java.net.URI uri = new java.net.URI(origin);
@@ -19,7 +19,7 @@ final class BrowserTrust {
                     uri.getRawAuthority().endsWith(":") || uri.getPort() > 65535 || uri.getPort() == 0)
                 return false;
             return uri.getHost().equals(rp) ||
-                    ("https://app.nuri.com".equals(origin) && "nuri.com".equals(rp));
+                    (rp.contains(".") && uri.getHost().endsWith("." + rp));
         } catch (java.net.URISyntaxException invalid) {
             return false;
         }

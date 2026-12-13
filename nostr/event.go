@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
+	"sync"
 	"time"
 
 	"pm/core"
@@ -18,6 +20,7 @@ const (
 	kind          = 30078 // NIP-78 application-specific, addressable data
 	identifier    = "pm/pkv/v1"
 	maxCiphertext = 1 << 20
+	maxRelays     = 5
 	subID         = "pkv" // one subscription per connection
 )
 
@@ -129,17 +132,52 @@ func (s *socket) finish() {
 	s.Close()
 }
 
-// Backup posts the encrypted snapshot to one explicit relay. An OK response
-// acknowledges acceptance only. An untrusted relay may delete or replay data.
-func Backup(root, ciphertext []byte, relay string) error {
-	return backup(root, ciphertext, relay, nil)
+// Validate the whole list before dialing. Each worker owns its result slot.
+func fanOut(relays []string, run func(int, string) error) (int, error) {
+	if len(relays) == 0 || len(relays) > maxRelays {
+		return 0, errors.New("nostr: supply one to five relays")
+	}
+	for i, relay := range relays {
+		if _, err := parseRelay(relay); err != nil {
+			return 0, err
+		}
+		if slices.Contains(relays[:i], relay) {
+			return 0, errors.New("nostr: duplicate relay")
+		}
+	}
+	var wg sync.WaitGroup
+	failures := make([]error, len(relays))
+	for i, relay := range relays {
+		wg.Go(func() { failures[i] = run(i, relay) })
+	}
+	wg.Wait()
+	count := 0
+	for _, err := range failures {
+		if err == nil {
+			count++
+		}
+	}
+	if count == 0 {
+		return 0, failures[0]
+	}
+	return count, nil
 }
 
-func backup(root, ciphertext []byte, relay string, roots *x509.CertPool) error {
+// Publish signs once and counts positive acknowledgments from distinct relays.
+// Acceptance does not prove that a relay will retain or return the event.
+func Publish(root, ciphertext []byte, relays []string) (int, error) {
+	return publish(root, ciphertext, relays, nil)
+}
+
+func publish(root, ciphertext []byte, relays []string, roots *x509.CertPool) (int, error) {
 	e, err := snapshot(root, ciphertext, time.Now().Unix())
 	if err != nil {
-		return err
+		return 0, err
 	}
+	return fanOut(relays, func(_ int, relay string) error { return post(e, relay, roots) })
+}
+
+func post(e event, relay string, roots *x509.CertPool) error {
 	s, err := connect(relay, roots)
 	if err != nil {
 		return err
@@ -162,10 +200,29 @@ func backup(root, ciphertext []byte, relay string, roots *x509.CertPool) error {
 	}
 }
 
-// Restore returns the newest verified ciphertext the relay supplied. The
-// caller should validate the decrypted records before replacing local state.
-func Restore(root []byte, relay string) ([]byte, error) {
-	return restore(root, relay, nil)
+// Fetch returns each distinct verified snapshot in relay order. Timestamps
+// from different relays must not decide which vault changes survive a merge.
+func Fetch(root []byte, relays []string) ([][]byte, error) {
+	return fetch(root, relays, nil)
+}
+
+func fetch(root []byte, relays []string, roots *x509.CertPool) ([][]byte, error) {
+	var blobs [maxRelays][]byte
+	_, err := fanOut(relays, func(i int, relay string) error {
+		data, err := restore(root, relay, roots)
+		blobs[i] = data
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	var unique [][]byte
+	for _, b := range blobs {
+		if b != nil && !slices.ContainsFunc(unique, func(other []byte) bool { return bytes.Equal(b, other) }) {
+			unique = append(unique, b)
+		}
+	}
+	return unique, nil
 }
 
 func restore(root []byte, relay string, roots *x509.CertPool) ([]byte, error) {

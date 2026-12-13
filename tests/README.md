@@ -84,3 +84,15 @@ node tests/nuri.mjs "$scratch/pmtool"
 ```
 
 Set PM_SECOND_TOOL to another build implementing the same JSON pipe protocol to exercise recovery across implementations. The test generates all credentials locally, never uses a real wallet, and does not test browser or account UI.
+
+### One-way updates across multiple relays
+
+This local regression test needs Python 3.9+, OpenSSL 1.1.1+ and the Go command-line adapter. It creates a temporary TLS certificate for child processes, starts independent one-event relays bound to loopback and reserves an unavailable port. It never publishes to a public relay.
+
+```sh
+scratch="$(mktemp -d)"
+GOPROXY=off GOTOOLCHAIN=local go build -buildvcs=false -o "$scratch/pmtool" ./cmd/pm
+python3 tests/multirelay.py "$scratch/pmtool"
+```
+
+Optionally supply a second executable as the last argument or via `PM_SECOND_TOOL`. Only the original device publishes. A restored device pulls a mixture of stale and divergent snapshots while retaining its own additional credential. The test checks the original four PRF outputs, deduplication, partial and complete outages, rejected publisher/receiver role reversals, and failure on conflicting IDs. To exercise the Swift bridge, pass the `pm-swift` executable built above as the receiver.

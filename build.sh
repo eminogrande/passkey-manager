@@ -29,7 +29,7 @@ if [[ ${PROBE:-0} = 1 ]]; then
 fi
 echo "package app.passkey.manager; final class BuildConfig { static final boolean TESTING=$test; }" > "$d/gen/BuildConfig.java"
 "$bt/aapt2" compile --dir android/res -o "$d/res.zip"
-"$bt/aapt2" link -I "$platform" -A android/assets --manifest "$d/AndroidManifest.xml" --java "$d/gen" -o "$d/apk.zip" "$d/res.zip"
+"$bt/aapt2" link -I "$platform" --manifest "$d/AndroidManifest.xml" --java "$d/gen" -o "$d/apk.zip" "$d/res.zip"
 javac --release 11 -encoding UTF-8 -classpath "$platform" -d "$d/classes" $(find $src "$d/gen" -name '*.java')
 "$bt/d8" --lib "$platform" --release --min-api 34 --output "$d/dex" $(find "$d/classes" -name '*.class')
 (cd "$d/dex" && zip -q "$d/apk.zip" classes.dex)

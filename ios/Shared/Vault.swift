@@ -19,6 +19,21 @@ enum Vault {
     )
     private static let maxSize = 1 << 20
 
+    static let defaultRelays = [
+        "wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net", "wss://nostr.mom"
+    ]
+
+    static func validRelays(_ relays: [String]) -> Bool {
+        if relays == defaultRelays { return true }
+        guard relays.count == 1, let relay = relays.first, relay.utf8.count <= 2048,
+              relay.utf8.allSatisfy({ (33...126).contains($0) }),
+              let url = URLComponents(string: relay), url.scheme == "wss",
+              let host = url.host, host.contains("."), host.last?.isLetter == true,
+              url.user == nil, url.password == nil, url.query == nil,
+              url.fragment == nil else { return false }
+        return true
+    }
+
     // Only a random Keychain item identifier and authenticated ciphertext are
     // written to the shared container. A reinstall may retain old Keychain items.
     private enum State: Codable, Equatable {
@@ -154,11 +169,9 @@ enum Vault {
         }
     }
 
-    static func setDemo(_ enabled: Bool) throws {
-        let storage = try Storage()
-        let previous = try storage.read()
-        if case .vault? = previous { throw Failure("A vault is already installed.") }
-        try storage.replace(previous, with: enabled ? .demo : nil)
+    // Allow users of the previous preview to leave its public demo.
+    static func exitDemo() throws {
+        try Storage().replace(.demo, with: nil)
     }
 
     private static func encode(_ bytes: Data) -> String {
@@ -186,34 +199,29 @@ enum Vault {
         return blob
     }
 
-    private static func asset(_ name: String, _ ext: String) throws -> Data {
-        guard let url = Bundle.main.url(forResource: name, withExtension: ext),
-              let data = try? Data(contentsOf: url) else { throw Failure("Missing public demo assets.") }
-        return data
-    }
-
     private static func demoKey() throws -> String {
-        let key = String(decoding: try asset("key", "txt"), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = Bundle.main.url(forResource: "key", withExtension: "txt"),
+              let data = try? Data(contentsOf: url) else { throw Failure("Missing public demo key.") }
+        let key = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard decode(key)?.count == 32 else { throw Failure("Invalid public demo key.") }
         return key
     }
 
-    private static func requirePRF(_ response: [String: Any], options: [String: Any], demo: Bool) throws {
+    private static func requirePRF(_ response: [String: Any], options: [String: Any]) throws {
         let extensions = options["extensions"] as? [String: Any]
         let prf = extensions?["prf"] as? [String: Any]
         let entries = prf?["evalByCredential"] as? [String: Any]
         let id = response["id"] as? String ?? ""
         let eval = (entries?[id] ?? prf?["eval"]) as? [String: Any]
-        guard demo || eval != nil else { return }
+        guard let eval else { return }
         let results = response["clientExtensionResults"] as? [String: Any]
         let output = results?["prf"] as? [String: Any]
         let values = output?["results"] as? [String: Any]
-        guard eval?["first"] is String,
+        guard eval["first"] is String,
               let first = values?["first"] as? String, decode(first)?.count == 32 else {
             throw Failure("This passkey cannot provide the requested encryption key.")
         }
-        if eval?["second"] != nil {
+        if eval["second"] != nil {
             guard let second = values?["second"] as? String, decode(second)?.count == 32 else {
                 throw Failure("The second PRF result is missing.")
             }
@@ -223,8 +231,6 @@ enum Vault {
     static func call(_ req: [String: Any], context: LAContext) throws -> [String: Any] {
         let storage = try Storage()
         let before = try storage.read()
-        let demo = before == .demo
-        guard (req["expectedDemo"] as? Bool ?? false) == demo else { throw changed }
         guard let op = req["op"] as? String else { throw Failure("Missing vault operation.") }
 
         // Only the caller's explicit device-owner prompt may show UI. An expired
@@ -247,14 +253,14 @@ enum Vault {
             } else {
                 request["exchange"] = req["exchange"]
             }
-        } else if op == "backup" || op == "restore" {
-            guard let relay = req["relay"] as? String, relay.utf8.count <= 2048,
-                  let url = URLComponents(string: relay), url.scheme == "wss",
-                  let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
-                  url.fragment == nil else { throw Failure("Enter a secure wss:// relay address.") }
-            request["relay"] = relay
+        } else if op == "backup" || op == "restore" || op == "pull" {
+            guard let relays = req["relays"] as? [String], validRelays(relays) else {
+                throw Failure("Enter a secure wss:// relay address or leave the field empty.")
+            }
+            request["relays"] = relays
         }
 
+        var restored = false
         switch before {
         case nil:
             let secret: Secret
@@ -278,23 +284,19 @@ enum Vault {
             return [:]
 
         case .demo?:
-            guard op == "list" || op == "get" else { throw Failure("The public demo is read-only.") }
-            if op == "get" {
-                guard req["origin"] as? String == "https://filekey.app" else {
-                    throw Failure("The public demo works only at https://filekey.app.")
-                }
-            }
-            let blob = try asset("demo", "pkv")
-            try validateBlob(blob)
-            request["blob"] = encode(blob)
-            request["root"] = try demoKey()
+            throw Failure("Exit public demo in Passkey Manager.")
 
         case .vault(let slot, let blob)?:
-            guard ["list", "get", "create", "recovery", "identity", "import", "backup"].contains(op)
+            guard ["list", "get", "create", "recovery", "identity", "import", "backup", "pull"].contains(op)
             else { throw Failure("This installation already has a vault.") }
             switch try storage.unlock(slot, context: context) {
-            case .local(let local): request["local"] = local
-            case .recovery(let root): request["root"] = root
+            case .local(let local):
+                guard op != "pull" else { throw Failure("Only restored devices can fetch updates.") }
+                request["local"] = local
+            case .recovery(let root):
+                guard op != "backup" else { throw Failure("Publish backups from the original device.") }
+                restored = true
+                request["root"] = root
             }
             request["blob"] = encode(blob)
         }
@@ -302,9 +304,10 @@ enum Vault {
         var result = try Engine.call(request)
         if op == "create" || op == "get" {
             guard let response = result["response"] as? [String: Any] else { throw damaged }
-            try requirePRF(response, options: options, demo: demo)
+            try requirePRF(response, options: options)
         }
-        if op == "create" || op == "import" {
+        if op == "list" || op == "import" { result["restored"] = restored }
+        if op == "create" || op == "import" || op == "pull" {
             guard case .vault(let slot, _)? = before else { throw changed }
             let updated = try ciphertext(result)
             try storage.replace(before, with: .vault(slot: slot, blob: updated))

@@ -6,6 +6,7 @@ import android.util.*;
 import java.io.*;
 import java.net.*;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import javax.crypto.*;
@@ -18,20 +19,36 @@ final class Bridge {
     private static String encode(byte[] b) {return android.util.Base64.encodeToString(b,B64);}
     private static byte[] decode(String s) {return android.util.Base64.decode(s,B64);}
     private static AtomicFile storage(Context c) {return new AtomicFile(new File(c.getNoBackupFilesDir(),"vault.pkv"));}
-    static boolean exists(Context c) {return storage(c).getBaseFile().exists();}
-    static boolean demo(Context c) {return new File(c.getNoBackupFilesDir(),"public-demo").isFile() && !exists(c);}
-    static synchronized void setDemo(Context c,boolean enabled) throws Exception {
-        if (exists(c)) throw new IOException("A vault is already open.");
-        File f=new File(c.getNoBackupFilesDir(),"public-demo");
-        if(enabled) f.createNewFile(); else if(f.exists()&&!f.delete()) throw new IOException("Could not close the demo.");
+    // AtomicFile.openRead restores legacy backups. A lone pending file must
+    // never be interpreted as permission to replace an interrupted vault.
+    static boolean exists(Context c) {
+        File base=storage(c).getBaseFile();
+        return base.exists() || new File(base+".bak").exists() || new File(base+".new").exists();
     }
-    private static void save(Context c, JSONObject state) throws Exception {
+    private static byte[] snapshot(Context c) throws Exception {
         AtomicFile file=storage(c);
-        FileOutputStream os=file.startWrite();
+        byte[] bytes=read(file.openRead(),2<<20);
+        File base=file.getBaseFile();
+        if(new File(base+".bak").exists() || new File(base+".new").exists())
+            throw new IOException("Unfinished vault write. Cannot safely update this vault.");
+        return bytes;
+    }
+    private static String blob(JSONObject state) throws Exception {
+        String sealed=state.getString("blob");
+        if(sealed.length()>1398102)throw new IOException("Vault exceeds the 1 MiB backup limit.");
+        if(sealed.length()<64 || !encode(decode(sealed)).equals(sealed))
+            throw new IOException("Damaged vault. Restore your backup on a fresh installation.");
+        return sealed;
+    }
+    private static void save(Context c, JSONObject state,byte[] previous) throws Exception {
+        if(previous==null ? exists(c) : !Arrays.equals(previous,snapshot(c)))
+            throw new IOException("The vault changed. Unlock it again.");
+        AtomicFile file=storage(c);
         byte[] serialized=state.toString().getBytes("UTF-8");
+        FileOutputStream os=file.startWrite();
         try {os.write(serialized);os.getFD().sync();file.finishWrite(os);}
         catch(Exception ex){file.failWrite(os);throw ex;}
-        if(!Arrays.equals(serialized,file.readFully()))throw new IOException("Vault write could not be verified.");
+        if(!Arrays.equals(serialized,snapshot(c)))throw new IOException("Vault write could not be verified.");
     }
     private static SecretKey key(boolean create) throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");
@@ -70,6 +87,28 @@ final class Bridge {
             return buf.toByteArray();
         }
     }
+    // Offline syntax check only. The actual connection must also pass the
+    // address check below. The child pins that address while verifying the TLS host.
+    static boolean validRelay(String address) {
+        if(address==null || address.length()>2048)return false;
+        try {
+            URI u=new URI(address);
+            String host=u.getHost();
+            int port=u.getPort();
+            if(!"wss".equals(u.getScheme()) || host==null || host.length()>253 ||
+                    u.getRawUserInfo()!=null || u.getRawFragment()!=null || u.getRawQuery()!=null ||
+                    port==0 || port>65535 || !u.getRawAuthority().equals(host+(port==-1?"":":"+port)))
+                return false;
+            String name=host.toLowerCase(Locale.ROOT);
+            String[] labels=name.split("[.]",-1);
+            if(labels.length<2 || !labels[labels.length-1].matches("[a-z][a-z0-9-]+"))return false;
+            for(String label:labels)
+                if(!label.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"))return false;
+            for(String suffix:new String[]{".localhost",".local",".internal",".home.arpa",".onion",".invalid",".test"})
+                if(name.endsWith(suffix))return false;
+            return true;
+        }catch(URISyntaxException ex){return false;}
+    }
     private static JSONObject execute(Context c,JSONObject req)throws Exception{
         ProcessBuilder proc=new ProcessBuilder(c.getApplicationInfo().nativeLibraryDir+"/libpm.so");
         proc.redirectError(ProcessBuilder.Redirect.to(new File("/dev/null")));
@@ -77,19 +116,21 @@ final class Bridge {
         env.clear();
         env.put("GOMAXPROCS","2");
         env.put("GOTRACEBACK","none");
-        if(req.has("relay")){
-            URI u=new URI(req.getString("relay"));
-            if(!"wss".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getFragment()!=null)
-                throw new IOException("Use a secure wss:// relay address.");
-            InetAddress ip=null;
-            for(InetAddress candidate:InetAddress.getAllByName(u.getHost())){
-                if(candidate.isSiteLocalAddress()||candidate.isLinkLocalAddress()||candidate.isLoopbackAddress()
-                        ||candidate.isMulticastAddress()||candidate.isAnyLocalAddress())continue;
-                ip=candidate;
-                if(ip instanceof Inet4Address)break;
+        if(req.has("relays")){
+            JSONArray relays=req.getJSONArray("relays");
+            JSONObject addresses=new JSONObject();
+            for(int i=0;i<relays.length();i++){
+                String url=relays.getString(i);
+                if(!validRelay(url))throw new IOException("Invalid relay address.");
+                // Android resolves. Go rejects non-public IPs and checks TLS against the original name.
+                try{
+                    InetAddress[] ips=InetAddress.getAllByName(new URI(url).getHost());
+                    InetAddress ip=ips[0];
+                    for(InetAddress candidate:ips)if(candidate instanceof Inet4Address){ip=candidate;break;}
+                    addresses.put(url,ip.getHostAddress());
+                }catch(UnknownHostException unavailable){ /* Other relays can still work. */ }
             }
-            if(ip==null) throw new IOException("The relay needs a public network address.");
-            env.put("PM_RELAY_IP",ip.getHostAddress());
+            env.put("PM_RELAY_IPS",addresses.toString());
             env.put("SSL_CERT_DIR","/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts");
         }
         Process p=proc.start();
@@ -108,47 +149,73 @@ final class Bridge {
             return result;
         }finally{watchdog.interrupt();p.destroyForcibly();}
     }
+    private static void checkRecovery(String value)throws Exception {
+        if(!value.matches("[a-zA-Z0-9_-]{43}"))throw new IOException("Check the 43-character recovery key.");
+        byte[] raw=decode(value);
+        try {
+            if(raw.length!=32 || !encode(raw).equals(value))throw new IOException("Check the 43-character recovery key.");
+            // SHA-256 of the decoded public fixture distributed in earlier builds.
+            if("ww3e_MHZLorVhxPUOnuDe7vhbFI9bnOQLQ2keLyPQTI".equals(encode(MessageDigest.getInstance("SHA-256").digest(raw))))
+                throw new IOException("A public sample key cannot secure a vault.");
+        }finally{Arrays.fill(raw,(byte)0);}
+    }
+    // All callers obtain device verification before entering. App and provider
+    // share this process. Serialize the entire read/modify/write transaction.
     static synchronized JSONObject call(Context c, JSONObject req)throws Exception {
         String op=req.getString("op");
-        JSONObject state, secret;
-        if(req.optBoolean("expectedDemo",false)!=demo(c))throw new IOException("Vault changed. Please retry.");
-        if(demo(c)){
-            if(!op.equals("list")&&!op.equals("get"))throw new IOException("The public demo is read-only.");
-            if(op.equals("get")&&!"https://filekey.app".equals(req.optString("origin")))throw new IOException("Demo is for filekey.app only.");
-            return execute(c,req.put("root",new String(read(c.getAssets().open("key.txt"),128),"UTF-8").trim())
-                .put("blob",encode(read(c.getAssets().open("demo.pkv"),8192))));
+        boolean write="create".equals(op) || "import".equals(op);
+        boolean fresh=!exists(c);
+        JSONObject request=new JSONObject().put("op",op);
+        if("create".equals(op) || "get".equals(op)){
+            request.put("origin",req.getString("origin")).put("options",req.getJSONObject("options"))
+                   .put("hash",req.getString("hash"));
+            if("get".equals(op))request.put("id",req.getString("id"));
+        }else if("import".equals(op)){
+            request.put("cxf",req.getString("cxf"));
+        }else if("sync".equals(op) || "restore".equals(op)){
+            request.put("relays",req.getJSONArray("relays"));
+        }else if(!Arrays.asList("list","recovery").contains(op)){
+            throw new IOException("Unknown vault operation.");
         }
-        if(!exists(c)){
-            if("init".equals(op)){
-                JSONObject initial=execute(c,new JSONObject().put("op","init"));
-                state=protect(new JSONObject().put("local",initial.getString("local")));
-                save(c,state.put("blob",initial.getString("blob")));
-                return new JSONObject();
-            }
-            if("restore".equals(op)){
-                String r=req.getString("root");
-                if(!r.matches("[a-zA-Z0-9_-]{43}")||decode(r).length!=32||!encode(decode(r)).equals(r))throw new IOException("Check the 43-character recovery key.");
-                if(r.equals(new String(read(c.getAssets().open("key.txt"),128),"UTF-8").trim()))throw new IOException("A public demo key cannot secure a vault.");
-                JSONObject fetched=execute(c,req);
-                state=protect(new JSONObject().put("root",r));
-                save(c,state.put("blob",fetched.getString("blob")));
-                return new JSONObject();
-            }
-            throw new IOException("Open Passkey Manager and set up a vault first.");
+
+        if("restore".equals(op)){
+            if(!fresh)throw new IOException("Restore requires a fresh installation.");
+            String root=req.getString("root");
+            checkRecovery(root);
+            JSONObject fetched=execute(c,request.put("root",root));
+            String sealed=blob(fetched);
+            save(c,protect(new JSONObject().put("root",root)).put("blob",sealed),null);
+            return new JSONObject();
         }
-        if(!Arrays.asList("get","create","list","identity","import","recovery","backup").contains(op))throw new IOException("Vault already exists.");
-        state=new JSONObject(new String(storage(c).readFully(),"UTF-8"));
-        String sealed=state.getString("blob");
-        if(sealed.length()<64||sealed.length()>1398102||!encode(decode(sealed)).equals(sealed))
-            throw new IOException("Damaged vault. Restore your backup on a new installation.");
-        secret=unlock(state);
-        req.put("blob",state.getString("blob")).put("root",secret.optString("root")).put("local",secret.optString("local"));
-        JSONObject res=execute(c,req);
-        if(res.has("blob")){
-            if(res.getString("blob").length()>1398102)throw new IOException("Vault exceeds the 1 MiB backup limit.");
-            state.put("blob",res.remove("blob"));
-            save(c,state);
+
+        byte[] previous=null;
+        JSONObject state=null,secret;
+        if(fresh){
+            if(!write)throw new IOException("Save or import a passkey first.");
+            // The empty vault and root stay in memory until the first change succeeds.
+            JSONObject initial=execute(c,new JSONObject().put("op","init"));
+            secret=new JSONObject().put("local",initial.getString("local"));
+            request.put("blob",blob(initial));
+        }else{
+            previous=snapshot(c);
+            state=new JSONObject(new String(previous,"UTF-8"));
+            request.put("blob",blob(state));
+            secret=unlock(state);
         }
-        return res;
+        request.put("root",secret.optString("root")).put("local",secret.optString("local"));
+        if("sync".equals(op)){
+            op=secret.has("local") ? "backup" : "pull";
+            request.put("op",op);
+        }
+        JSONObject result=execute(c,request);
+        if(write || "pull".equals(op)){
+            String sealed=blob(result);
+            if("create".equals(op))result.getJSONObject("response");
+            else if("import".equals(op) && result.getJSONArray("entries").length()==0)throw new IOException("No passkeys imported.");
+            if(fresh)state=protect(secret);
+            if(!sealed.equals(state.optString("blob")))save(c,state.put("blob",sealed),previous);
+            result.remove("blob");
+        }
+        return result;
     }
 }

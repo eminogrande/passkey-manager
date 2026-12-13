@@ -9,13 +9,17 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -49,12 +53,64 @@ func hasToken(header http.Header, name, token string) bool {
 	return false
 }
 
+func parseRelay(relay string) (*url.URL, error) {
+	u, err := url.Parse(relay)
+	if err != nil || u.Scheme != "wss" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(relay, "?#") || len(relay) > 2048 {
+		return nil, errors.New("nostr: supply a wss:// relay URL without credentials, queries or fragments")
+	}
+	if port, err := strconv.ParseUint(u.Port(), 10, 16); strings.HasSuffix(u.Host, ":") || (u.Port() != "" && (err != nil || port == 0)) {
+		return nil, errors.New("nostr: invalid relay port")
+	}
+	return u, nil
+}
+
+// Reject non-public endpoints, including shared, benchmark
+// and documentation ranges that IsGlobalUnicast alone would accept.
+func publicIP(address string) bool {
+	ip, err := netip.ParseAddr(address)
+	if err != nil || ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	if ip.Is6() {
+		return netip.MustParsePrefix("2000::/3").Contains(ip) && !netip.MustParsePrefix("2001:db8::/32").Contains(ip)
+	}
+	for _, cidr := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4"} {
+		if netip.MustParsePrefix(cidr).Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+// Android resolves each exact URL for the static executable. A missing
+// result must never fall through to another relay's IP or a second lookup.
+func destination(relay, host string) (string, error) {
+	if raw, set := os.LookupEnv("PM_RELAY_IPS"); set {
+		var ips map[string]string
+		if json.Unmarshal([]byte(raw), &ips) != nil || !publicIP(ips[relay]) {
+			return "", errors.New("nostr: missing or invalid public relay IP")
+		}
+		return ips[relay], nil
+	}
+	if ip := os.Getenv("PM_RELAY_IP"); ip != "" {
+		if net.ParseIP(ip) == nil {
+			return "", errors.New("nostr: invalid relay IP")
+		}
+		return ip, nil
+	}
+	return host, nil
+}
+
 // connect accepts only explicit secure relay URLs. No redirects, proxies,
 // negotiated extensions or HTTP authentication. Production uses system roots.
 func connect(relay string, roots *x509.CertPool) (*socket, error) {
-	u, err := url.Parse(relay)
-	if err != nil || u.Scheme != "wss" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || len(relay) > 2048 {
-		return nil, errors.New("nostr: supply a wss:// relay URL without credentials or fragments")
+	u, err := parseRelay(relay)
+	if err != nil {
+		return nil, err
+	}
+	dest, err := destination(relay, u.Hostname())
+	if err != nil {
+		return nil, err
 	}
 	port := u.Port()
 	if port == "" {
@@ -63,16 +119,18 @@ func connect(relay string, roots *x509.CertPool) (*socket, error) {
 	deadline := time.Now().Add(relayTimeout)
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	// Android resolves the destination via InetAddress for the static Go
-	// executable. The original DNS name is still pinned to TLS and HTTP.
-	dest := u.Hostname()
-	if ip := os.Getenv("PM_RELAY_IP"); ip != "" {
-		if net.ParseIP(ip) == nil {
-			return nil, errors.New("nostr: invalid relay IP")
-		}
-		dest = ip
-	}
 	dialer := tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: u.Hostname()}}
+	// Check the actual resolved address before connecting, including on iOS.
+	// Only the local TLS fixture sets the explicit single-IP override.
+	if os.Getenv("PM_RELAY_IP") == "" {
+		dialer.NetDialer = &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil || !publicIP(host) {
+				return errors.New("nostr: public relay address required")
+			}
+			return nil
+		}}
+	}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(dest, port))
 	if err != nil {
 		return nil, err

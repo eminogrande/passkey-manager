@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"errors"
 	"pm/core"
 	"pm/nostr"
@@ -43,31 +44,70 @@ func special(q *request, root *[]byte, out obj) (bool, error) {
 	}
 	return false, nil
 }
-func network(q request, out obj, root, blob []byte) (obj, error) {
-	pub, e := nostr.Public(root)
-	if e != nil {
-		return nil, e
-	}
-	out["pubkey"] = pub
-	if q.Op == "backup" {
-		if len(blob) == 0 {
-			return nil, errors.New("missing vault")
-		}
-		e = nostr.Backup(root, blob, q.Relay)
-	} else if q.Op == "restore" {
-		blob, e = nostr.Restore(root, q.Relay)
-		if e != nil {
-			return nil, e
-		}
-		plain, err := core.Open(root, blob)
+
+func network(q request, out obj, root, blob, vault []byte) (obj, error) {
+	if q.Op == "identity" || q.Op == "backup" {
+		pub, err := nostr.Public(root)
 		if err != nil {
 			return nil, err
 		}
-		defer clear(plain)
-		if _, err = core.List(plain); err != nil {
+		out["pubkey"] = pub
+		if q.Op == "identity" {
+			return out, nil
+		}
+	}
+	switch q.Op {
+	case "backup":
+		if q.Local == "" || len(blob) == 0 {
+			return nil, errors.New("publish from the original device only")
+		}
+		accepted, err := nostr.Publish(root, blob, q.Relays)
+		out["accepted"] = accepted
+		return out, err
+	case "restore":
+		if len(blob) != 0 || q.Local != "" {
+			return nil, errors.New("restore requires an empty device")
+		}
+	case "pull":
+		if len(blob) == 0 || q.Local != "" {
+			return nil, errors.New("fetch updates on a restored device only")
+		}
+	}
+	snapshots, err := nostr.Fetch(root, q.Relays)
+	if err != nil {
+		return nil, err
+	}
+	// Relays can return old snapshots. Only add records. Never erase local
+	// keys or silently pick one of two conflicting entries by timestamp.
+	changed := false
+	defer func() { clear(vault) }()
+	for _, encrypted := range snapshots {
+		plain, err := core.Open(root, encrypted)
+		if err != nil {
 			return nil, err
 		}
-		out["blob"] = b64.EncodeToString(blob)
+		next, err := core.Merge(vault, plain)
+		clear(plain)
+		if err != nil {
+			return nil, err
+		}
+		if len(blob) == 0 {
+			blob = encrypted
+		} else if !bytes.Equal(next, vault) {
+			changed = true
+		}
+		clear(vault)
+		vault = next
 	}
-	return out, e
+	if changed {
+		blob, err = core.Seal(root, vault)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(blob) == 0 || len(blob) > 1<<20 {
+		return nil, errors.New("invalid merged backup size")
+	}
+	out["blob"] = b64.EncodeToString(blob)
+	return out, nil
 }

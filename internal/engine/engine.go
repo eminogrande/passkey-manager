@@ -14,8 +14,9 @@ const MaxRequest = 16 << 20
 var b64 = base64.RawURLEncoding.Strict()
 
 type request struct {
-	Op, Root, Local, Blob, Origin, Hash, ID, Relay, CXF string
-	Options, Exchange                                   json.RawMessage
+	Op, Root, Local, Blob, Origin, Hash, ID, CXF string
+	Relays                                       []string
+	Options, Exchange                            json.RawMessage
 }
 type obj map[string]any
 
@@ -64,8 +65,8 @@ func run(q request) (obj, error) {
 		}
 		vault, e = core.ImportCXF(vault, q.Exchange)
 	case "list", "empty":
-	case "backup", "restore", "identity":
-		return network(q, out, root, blob)
+	case "backup", "restore", "pull", "identity":
+		return network(q, out, root, blob, vault)
 	default:
 		return nil, errors.New("unknown operation")
 	}

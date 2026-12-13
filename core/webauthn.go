@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -59,6 +60,38 @@ func validRP(rp string) bool {
 	return strings.ContainsAny(rp[strings.LastIndexByte(rp, '.')+1:], "abcdefghijklmnopqrstuvwxyz")
 }
 
+// ICANN and private rules, normalized to match the browser's ASCII hostname.
+// Public suffix data is bundled at build time. No DNS or network lookup.
+//
+//go:embed public_suffix_list.dat
+var suffixes string
+
+// The pinned browser enforces WebAuthn scope. Independently require a
+// complete label boundary and never cross a shared suffix such as co.uk.
+// A PSL exception makes its immediate parent the public suffix.
+func permitsRP(host, rp string) bool {
+	if host == rp {
+		return true
+	}
+	if !validRP(rp) || !strings.HasSuffix(host, "."+rp) {
+		return false
+	}
+	rule := func(s string) bool { return strings.Contains(suffixes, "\n"+s+"\n") }
+	for name := host; ; {
+		_, parent, _ := strings.Cut(name, ".")
+		if rule("!" + name) {
+			return name == rp
+		}
+		if rule(name) || rule("*."+parent) {
+			return false
+		}
+		if name == rp {
+			return true
+		}
+		name = parent
+	}
+}
+
 func parse(raw, origin string, create bool) (*options, error) {
 	var o options
 	if len(raw) > 1<<20 || json.Unmarshal([]byte(raw), &o) != nil || o.Challenge == "" {
@@ -83,11 +116,8 @@ func parse(raw, origin string, create bool) (*options, error) {
 	if o.RPID == "" {
 		o.RPID = u.Hostname()
 	}
-	// Retain the browser's original origin and client data hash. Only this
-	// reviewed origin may claim a different (parent) RP ID. Never suffix-match.
-	nuri := strings.TrimSuffix(origin, "/") == "https://app.nuri.com" && o.RPID == "nuri.com"
-	if o.RPID != u.Hostname() && !nuri {
-		return nil, errors.New("RP ID is not approved for this origin")
+	if !permitsRP(u.Hostname(), o.RPID) {
+		return nil, errors.New("RP ID is outside this origin's domain")
 	}
 
 	if p := o.Extensions.PRF; p != nil && p.EvalByCredential != nil {

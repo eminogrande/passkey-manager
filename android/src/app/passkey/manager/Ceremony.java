@@ -28,7 +28,7 @@ import org.json.JSONObject;
 /** Receives only system picker callbacks through explicit provider pending intents. */
 public final class Ceremony extends Activity {
     private static final int URL64 = Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING;
-    private boolean create, wasDemo;
+    private boolean create;
     private AlertDialog current;
     private String rp;
     private JSONObject request;
@@ -42,58 +42,28 @@ public final class Ceremony extends Activity {
         try {
             decodeRequest();
             String origin = request.getString("origin");
-            wasDemo = Bridge.demo(this);
-            if (wasDemo && (create || !"https://filekey.app".equals(origin) || !"filekey.app".equals(rp))) {
-                fail("The public demo is for FileKey only. Exit the demo and set up a private test vault.");
-                return;
-            }
-            request.put("expectedDemo", wasDemo);
-            Handoff.mark(create, Handoff.Stage.OPENED);
             JSONObject options = request.getJSONObject("options");
             JSONObject extensions = options.optJSONObject("extensions");
             JSONObject prf = extensions == null ? null : extensions.optJSONObject("prf");
-            boolean fileKey = "filekey.app".equals(rp);
-            boolean nuri = "nuri.com".equals(rp);
-            // Nuri also sends ordinary authentication assertions without PRF.
-            if ((fileKey || (create && nuri)) && prf == null) {
-                Handoff.mark(create, Handoff.Stage.NO_PRF);
-                fail("This operation needs PRF for encryption. The browser did not send the extension.");
-                return;
-            }
-            if (!create && fileKey && prf.optJSONObject("eval") == null &&
-                    prf.optJSONObject("evalByCredential") == null) {
-                Handoff.mark(false, Handoff.Stage.NO_PRF);
-                fail("The browser did not request a FileKey PRF result.");
-                return;
-            }
-            String prompt = "Verify your identity to " + (create ? "save a passkey" : "use a passkey")
-                    + " for\n\n" + origin;
+            String prompt = origin;
             if (!rp.equals(new URI(origin).getHost())) prompt += "\nPasskey domain: " + rp;
-            if (create) prompt += "\n\nAccount\n" + label(options.getJSONObject("user").getString("name"));
-            if (prf != null) prompt += "\n\nThis site requests passkey encryption support (PRF).";
-            if (wasDemo) {
-                prompt = "PUBLIC DEMO   ·   FileKey test passkey\nAnyone can use this demo key. Never use it for private files or real accounts.\n\n" + prompt;
-            } else if (nuri) {
-                prompt = "Experimental provider. Use an empty test wallet only. Never use it to protect funds.\n\n" + prompt;
-            } else {
-                prompt = "Experimental build. Use test accounts and disposable files only.\n\n" + prompt;
-            }
+            if (create) prompt += "\n" + label(options.getJSONObject("user").getString("name"));
+            if (prf != null) prompt += "\n\nIncludes encryption support (PRF).";
+            prompt += "\n\nTest data only. Never use for funds.";
             AlertDialog dialog = new AlertDialog.Builder(this)
                     .setTitle(create ? "Save passkey?" : "Use passkey?")
                     .setMessage(prompt)
                     .setNegativeButton("Cancel", (d, i) -> finish())
                     .setOnCancelListener(d -> finish())
-                    .setPositiveButton("Verify", (d, i) -> Unlock.verify(this, () -> {
+                    .setPositiveButton(create ? "Save" : "Use passkey", (d, i) -> Unlock.verify(this, () -> {
                         if (!active()) return;
-                        Handoff.mark(create, Handoff.Stage.VERIFIED);
                         verifiedAt = SystemClock.elapsedRealtime();
                         getWindow().getDecorView().postDelayed(()->{ if(active())finish(); },60_000);
-                        if (create || wasDemo) submit(null);
+                        if (create) submit(null);
                         else findAccounts();
                     }, this::finish)).create();
             secureShow(dialog);
         } catch (Exception e) {
-            Handoff.mark(create, Handoff.Stage.REJECTED);
             fail("Use Vanadium, Brave Stable or Chrome Stable on an HTTPS site with a matching passkey domain.");
         }
     }
@@ -140,7 +110,7 @@ public final class Ceremony extends Activity {
         return caller.getOrigin();
     }
 
-    static void requireBrowser(String packageName, SigningInfo info) throws Exception {
+    private static void requireBrowser(String packageName, SigningInfo info) throws Exception {
         if (info == null || info.hasMultipleSigners()) throw new SecurityException();
         for (Signature s : info.getSigningCertificateHistory()) {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(s.toByteArray());
@@ -203,7 +173,7 @@ public final class Ceremony extends Activity {
     private void findAccounts() {
         new Thread(() -> {
             try {
-                JSONArray entries = Bridge.call(this, new JSONObject().put("op","list").put("expectedDemo",wasDemo)).getJSONArray("entries");
+                JSONArray entries = Bridge.call(this, new JSONObject().put("op", "list")).getJSONArray("entries");
                 JSONArray allow = request.getJSONObject("options").optJSONArray("allowCredentials");
                 JSONObject ext = request.getJSONObject("options").optJSONObject("extensions");
                 JSONObject prf = ext == null ? null : ext.optJSONObject("prf");
@@ -215,17 +185,21 @@ public final class Ceremony extends Activity {
                     if (!rp.equals(entry.getString("rp")) || !allowed(id, allow)) continue;
                     JSONObject eval = byID == null ? null : byID.optJSONObject(id);
                     if (eval == null && prf != null) eval = prf.optJSONObject("eval");
-                    if ("filekey.app".equals(rp) && eval == null) continue;
                     if (eval != null && !entry.optBoolean("prf")) continue;
                     ids.add(id);
-                    names.add(label(entry.getString("name")) + "  ·  " + id.substring(0, Math.min(8, id.length()))
+                    names.add("Use  ·  " + label(entry.getString("name")) + "  ·  " + id.substring(0, Math.min(8, id.length()))
                             + (entry.optBoolean("prf") ? "" : "  ·  Sign-in only, no PRF"));
                 }
                 runOnUiThread(() -> {
                     if (!active()) return;
                     if (ids.isEmpty()) {
-                        Handoff.mark(false, Handoff.Stage.NO_MATCH);
-                        fail("No matching passkey with the required capabilities for " + rp + ".");
+                        fail("No matching passkey for " + rp + ".");
+                        return;
+                    }
+                    // Site consent and device verification already succeeded.
+                    // Always bind signing to the exact credential we matched.
+                    if (ids.size() == 1) {
+                        submit(ids.get(0));
                         return;
                     }
                     secureShow(new AlertDialog.Builder(this).setTitle("Choose a passkey for " + rp)
@@ -240,7 +214,11 @@ public final class Ceremony extends Activity {
     }
 
     private void submit(String id) {
-        if (!active() || SystemClock.elapsedRealtime() - verifiedAt > 60_000) { finish(); return; }
+        if (!active() || verifiedAt == 0 || SystemClock.elapsedRealtime() - verifiedAt > 60_000
+                || (!create && (id == null || id.isEmpty()))) {
+            finish();
+            return;
+        }
         new Thread(() -> {
             try {
                 if (!create) request.put("id", id);
@@ -258,13 +236,11 @@ public final class Ceremony extends Activity {
                 }
                 runOnUiThread(() -> {
                     if (!active()) return;
-                    Handoff.mark(create, Handoff.Stage.RETURNED);
                     setResult(RESULT_OK, result);
                     finish();
                 });
             } catch (Exception e) {
-                Handoff.mark(create, Handoff.Stage.FAILED);
-                runOnUiThread(() -> fail("Check your vault in Passkey Manager. This preview requires an approved website domain and ES256."));
+                runOnUiThread(() -> fail("Check your vault in Passkey Manager. This preview requires a matching website domain and ES256."));
             }
         }).start();
     }

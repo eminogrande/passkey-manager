@@ -17,17 +17,17 @@ import org.json.JSONObject;
 /**
  * Internal test APK only. Exercises Android's two-phase Credential Manager
  * protocol from a local RP simulation, without accessing a browser.
- * 'create' registers, asserts and verifies ES256. 'get' checks the known
- * public demo fixture. This activity never returns a result to its caller.
+ * Register once and assert twice with fresh challenges and the same FileKey
+ * PRF input. This activity never returns a result to its caller.
  */
 public final class Probe extends Activity {
     private static final String RP = "filekey.app";
     private static final int B64 = Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING;
-    private static final String DEMO_DIGEST = "USHoSZ6Qvsn_y4BNZ94tOD3ugN2RMpE-vgdYagWbeNU";
+    private byte[] firstPrfDigest;
     private TextView ui;
     private CredentialManager manager;
     private String id;
-    private byte[] hash;
+    private byte[] previousHash;
     private PublicKey verifier;
 
     private static byte[] digest(String s) throws Exception {
@@ -56,8 +56,7 @@ public final class Probe extends Activity {
         manager = getSystemService(CredentialManager.class);
         ui.post(() -> {
             try {
-                if ("get".equals(getIntent().getStringExtra("mode"))) get();
-                else create();
+                create();
             } catch (Exception e) {
                 status("FAIL request " + e.getClass().getSimpleName());
             }
@@ -68,7 +67,7 @@ public final class Probe extends Activity {
         String user = "FileKey integration test";
         String challenge = random(32);
         String type = create ? "webauthn.create" : "webauthn.get";
-        hash = digest(new JSONObject().put("type", type).put("challenge", challenge)
+        byte[] hash = digest(new JSONObject().put("type", type).put("challenge", challenge)
                 .put("origin", "https://" + RP).put("crossOrigin", false).toString());
         JSONObject options = new JSONObject().put("challenge",challenge).put("timeout",120000);
         JSONObject prf = new JSONObject();
@@ -79,7 +78,7 @@ public final class Probe extends Activity {
                     .put("authenticatorSelection",new JSONObject().put("residentKey","required").put("userVerification","required"));
         } else {
             options.put("rpId",RP).put("userVerification","required");
-            if (id != null) options.put("allowCredentials",new JSONArray()
+            options.put("allowCredentials",new JSONArray()
                     .put(new JSONObject().put("type","public-key").put("id",id)));
             prf.put("eval",new JSONObject().put("first", encode(digest("FILEKEY-v1/prf-input/identity"))));
         }
@@ -105,16 +104,22 @@ public final class Probe extends Activity {
         status("Waiting for registration");
         manager.createCredential(this, req, null, getMainExecutor(),
                 new OutcomeReceiver<CreateCredentialResponse, CreateCredentialException>() {
-            @Override public void onError(CreateCredentialException e) { status("FAIL create " + e.getType()); }
+            @Override public void onError(CreateCredentialException e) { status("FAIL registration request"); }
             @Override public void onResult(CreateCredentialResponse result) {
                 try {
                     JSONObject credential = new JSONObject(result.getData()
                             .getString(Provider.KEY + "REGISTRATION_RESPONSE_JSON"));
                     if (!credential.getJSONObject("clientExtensionResults").getJSONObject("prf")
                             .getBoolean("enabled")) throw new SecurityException();
+                    JSONObject response = credential.getJSONObject("response");
+                    byte[] auth = decode(response.getString("authenticatorData"));
+                    if (response.getInt("publicKeyAlgorithm") != -7 || auth.length < 55
+                            || (auth[32] & 0x45) != 0x45 || !Arrays.equals(digest(RP), Arrays.copyOf(auth,32)))
+                        throw new SecurityException();
                     verifier = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(
-                            decode(credential.getJSONObject("response").getString("publicKey"))));
+                            decode(response.getString("publicKey"))));
                     id = credential.getString("id");
+                    if (id.isEmpty() || !id.equals(credential.getString("rawId"))) throw new SecurityException();
                     status("PASS registration • PRF enabled");
                     get();
                 } catch (Exception e) { status("FAIL registration result " + e.getClass().getSimpleName()); }
@@ -124,13 +129,16 @@ public final class Probe extends Activity {
 
     private void get() throws Exception {
         Bundle d = data(false);
+        byte[] hash = d.getByteArray(Provider.KEY+"CLIENT_DATA_HASH");
+        if (hash == null || hash.length != 32 || Arrays.equals(hash, previousHash)) throw new SecurityException();
+        previousHash = hash;
         GetCredentialRequest req = new GetCredentialRequest.Builder(new Bundle())
                 .addCredentialOption(new CredentialOption.Builder(Provider.TYPE,d,d).build())
                 .setAlwaysSendAppInfoToProvider(true).build();
-        status("Waiting for assertion");
+        status("Waiting for assertion " + (firstPrfDigest == null ? 1 : 2));
         manager.getCredential(this,req,null,getMainExecutor(),
                 new OutcomeReceiver<GetCredentialResponse, GetCredentialException>() {
-            @Override public void onError(GetCredentialException e) { status("FAIL get " + e.getType()); }
+            @Override public void onError(GetCredentialException e) { status("FAIL assertion request"); }
             @Override public void onResult(GetCredentialResponse result) {
                 try {
                     JSONObject credential = new JSONObject(result.getCredential().getData()
@@ -139,24 +147,33 @@ public final class Probe extends Activity {
                     byte[] auth = decode(response.getString("authenticatorData"));
                     if (auth.length < 37 || (auth[32] & 5) != 5
                             || !Arrays.equals(digest(RP),Arrays.copyOf(auth,32))) throw new SecurityException();
+                    Signature signature = Signature.getInstance("SHA256withECDSA");
+                    signature.initVerify(verifier);
+                    signature.update(auth);
+                    signature.update(hash);
+                    if (!signature.verify(decode(response.getString("signature")))
+                            || !id.equals(credential.getString("id"))
+                            || !id.equals(credential.getString("rawId"))) throw new SecurityException();
                     byte[] prf = decode(credential.getJSONObject("clientExtensionResults")
                             .getJSONObject("prf").getJSONObject("results").getString("first"));
-                    if (prf.length != 32) throw new SecurityException();
-                    String fingerprint = encode(MessageDigest.getInstance("SHA-256").digest(prf));
-                    Arrays.fill(prf,(byte)0);
-                    if (verifier != null) {
-                        Signature s = Signature.getInstance("SHA256withECDSA");
-                        s.initVerify(verifier);
-                        s.update(auth);
-                        s.update(hash);
-                        if (!s.verify(decode(response.getString("signature")))
-                                || !id.equals(credential.getString("id"))) throw new SecurityException();
-                        status("PASS ES256 assertion and 32-byte PRF");
-                    } else {
-                        if (!DEMO_DIGEST.equals(fingerprint)) throw new SecurityException();
-                        status("PASS public demo PRF matches reference");
+                    byte[] current;
+                    try {
+                        if (prf.length != 32) throw new SecurityException();
+                        current = MessageDigest.getInstance("SHA-256").digest(prf);
+                    } finally {
+                        Arrays.fill(prf, (byte) 0);
                     }
-                    status("PRF fingerprint " + fingerprint.substring(0, 12));
+                    if (firstPrfDigest == null) {
+                        firstPrfDigest = current;
+                        status("PASS assertion 1 • ES256 and 32-byte PRF");
+                        get();
+                    } else {
+                        boolean match = MessageDigest.isEqual(firstPrfDigest, current);
+                        Arrays.fill(firstPrfDigest, (byte) 0);
+                        Arrays.fill(current, (byte) 0);
+                        if (!match) throw new SecurityException();
+                        status("PASS assertion 2 • ES256 and PRF continuity");
+                    }
                 } catch (Exception e) { status("FAIL assertion result " + e.getClass().getSimpleName()); }
             }
         });
