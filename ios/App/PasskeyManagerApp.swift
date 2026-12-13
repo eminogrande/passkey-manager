@@ -506,7 +506,7 @@ private struct ManagerScreen: View {
         let restore = page == .restore
         let address = relay.trimmingCharacters(in: .whitespacesAndNewlines)
         let addresses = address.isEmpty ? Vault.defaultRelays : [address]
-        let action = publish ? "Publish encrypted backup" : (restore ? "Restore vault" : "Fetch updates")
+        let buttonTitle = publish ? "Publish encrypted backup" : (restore ? "Restore vault" : "Fetch updates")
         return VStack(alignment: .leading, spacing: 18) {
             if publish {
                 heading("Encrypted backup", "Write down your recovery key first. Publishing replaces your previous snapshot on the selected relays.")
@@ -559,7 +559,7 @@ private struct ManagerScreen: View {
                  ? "Relays see your IP address, public key, backup size and time. The encrypted vault may remain public indefinitely or disappear."
                  : "Relays see your IP address and public key. They can withhold updates or return older backups.",
                  icon: "network", warning: true)
-            primary(action, publish ? "arrow.up.circle" : "arrow.down.circle") {
+            primary(buttonTitle, publish ? "arrow.up.circle" : "arrow.down.circle") {
                 guard Vault.validRelays(addresses) else {
                     failure = "Enter a secure wss:// relay address or leave the field empty."
                     return
