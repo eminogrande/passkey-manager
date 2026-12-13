@@ -1,8 +1,8 @@
-# Passkey Manager
+# 🔐 Passkey Manager
 
 Experimental Android and iOS passkey provider. **Use disposable accounts and test files only. Never use this build for funds or your only copy of a file.**
 
-[Android 0.1.5 APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.5/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.5/SHA256SUMS) · [iPhone and TestFlight setup from Linux](ios/README.md) · [Verification](VERIFICATION.md)
+[Android 0.1.6 APK](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/PasskeyManager.apk) · [SHA-256](https://raw.githubusercontent.com/eminogrande/passkey-manager/main/downloads/v0.1.6/SHA256SUMS) · [iPhone and TestFlight setup from Linux](ios/README.md) · [Verification](VERIFICATION.md)
 
 ## Save and use a passkey
 
@@ -14,15 +14,22 @@ There is no website allowlist. Any HTTPS site can request a platform ES256 passk
 
 On Android 15+ RestlessOS without Play services, use [Vanadium](https://github.com/GrapheneOS/Vanadium/blob/main/patches/0245-Always-allow-platform-CredentialManager-calls-for-An.patch) from [Apps](https://github.com/cawilliamson/treble_restlessos#browsers-and-web-engine). Test [FileKey](https://filekey.app/web/) with a throwaway file. Use a separate empty test wallet for [Nuri](https://app.nuri.com/). If there is no picker, check the preferred provider. [Some Chromium builds](https://chromium.googlesource.com/chromium/src/+/159.0.8154.59/components/webauthn/android/java/src/org/chromium/components/webauthn/AuthenticatorImpl.java#374) can reject requests before reaching Android. We observed this with Brave 1.101.63 on Google-free AOSP 14.
 
-## Transfer and fetch updates
+## Pair an Android vault with an iPhone
 
-- **Original Android phone** — Open the gear → **Show recovery key**. Record all 43 characters offline. Anyone with this key can read the backups and sign as the vault’s Nostr identity. Choose **Sync with Nostr** and check how many relays acknowledged the encrypted backup.
-- **Second phone** — Choose **Restore from Nostr** on a fresh installation, under the gear on Android. Use the same relays and recovery key. Verify FileKey can decrypt the original test file. Follow the [iPhone test](ios/README.md#two-device-acceptance-test) for Safari.
-- **After adding passkeys** — Publish again from the original phone. On a restored phone, select **Sync with Nostr** on Android or **Fetch updates** on iOS. Updates only add credentials. If two records claim the same ID with different data, the operation stops. Keys created on a restored phone stay local. Losing the original phone prevents further publication from this app under that identity.
+1. **Android** — Open the gear → **Auto backup · Off**. Review the destinations and choose **Back up and enable**. Verify with your screen lock. Wait for a relay acknowledgment. To publish just once, use **Sync with Nostr** instead.
+2. **iPhone** — Install the [internal TestFlight build after signing](ios/README.md#one-time-setup-from-linux). Enable Passkey Manager in **Settings → General → AutoFill & Passwords**. In a fresh app installation choose **Restore from Nostr → Scan recovery QR** before creating a separate vault.
+3. **Android** — In a private place choose **Show recovery key** and verify. Scan the code inside Passkey Manager on the iPhone. The code hides after 60 seconds. For manual entry, choose **Show text**. Record this 43-character key offline. Never send a photo or paste it into chat.
+4. **iPhone** — Check the relay selection, choose **Restore**, and verify on the device. In Safari, use the restored passkey in [FileKey](https://filekey.app/web/) to open a disposable file encrypted on Android. Keep the original device until you verify recovery.
 
-The default relays are `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net` and `wss://nostr.mom`. An optional custom WSS relay replaces the four. It needs to accept NIP-78 kind 30078 without authentication. No relay is contacted on launch, save or sign-in. The root passkey stays on the original phone. Recovery transfers its PRF result manually, and the receiving phone protects that secret with its own device key.
+**The QR is a master secret.** It contains the vault recovery key. Anyone copying it can decrypt every available snapshot and derive the Nostr signing key. The original root passkey is device-wrapped outside the website vault. Its fixed PRF result is the recovery key. Separate derivations protect snapshots and produce the Nostr identity. The Nostr signing key alone cannot open the vault. The receiving phone protects the recovery key with its own device lock.
 
-Only an authenticated encrypted vault is published. IP address, Nostr public key, time and size are observable. Relays can retain, drop or replay data, impose smaller limits than the app’s 1 MiB cap, or discard same-second updates. A successful fetch may be incomplete. Always check the receiving phone. There is no background sync, deletion propagation or guarantee of recovery.
+### Backup behavior
+
+- Automatic publication is **off by default**. On the original Android phone it sends an initial backup when enabled, then signs an encrypted snapshot after each successful passkey save or import. Sign-in does not trigger publication. The latest signed snapshot replaces pending work. Android can delay jobs and retry after network failure or a restart. The uploader needs no private keys. Only an initial acknowledgment enables future publication.
+- The four defaults are `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.primal.net` and `wss://nostr.mom`. To override them, turn off automatic backup, set **Nostr relay** to one secure WSS address and enable backup again. The relay must accept NIP-78 kind 30078 without authentication. Use the same selection on the receiver. QR codes never change the destination.
+- When Settings shows **sync needed**, check the device clock, storage and network and choose **Sync with Nostr**. The acknowledgment count is a receipt, not a retention guarantee. Disabling backup clears queued work. Uploads already sent may remain available.
+- **One-way transfer** — On a restored phone use **Fetch updates** on iOS or **Sync with Nostr** on Android. Only new credentials are added. Conflicting IDs stop the operation. Keys created on a restored phone stay local. If the original device is lost, this preview cannot promote a receiver to publisher. Original iPhones still publish manually.
+- Relay operators can observe IP address, public key, timing and size. The signed ciphertext may remain publicly available indefinitely. Relays can drop or replay snapshots or impose smaller limits than the app’s 1 MiB cap. Always check the receiving device. There is no deletion propagation or guaranteed recovery.
 
 ## Import
 
@@ -50,3 +57,5 @@ OUT="$PWD/../build" ./build.sh
 The script generates a disposable local signing key outside the source directory. Use only for testing. A rebuild with a new signing key cannot update the supplied APK. The ARM64 payload targets Android. The x86-64 emulator payload uses a pure-Go Linux PIE with the Android dynamic linker. Both are installed as extracted native binaries. The Android platform may restrict this mechanism on some devices.
 
 The optional `PROBE=1` build contains a same-package test client and relaxes caller trust for that synthetic client only. Build in a separate OUT directory, install only on a clean disposable emulator and never distribute it. See [test details](tests/README.md) and [verification record](VERIFICATION.md).
+
+The 🔐 app icon uses [Google Noto Emoji](notices/Noto-Emoji.txt).

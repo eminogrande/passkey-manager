@@ -80,7 +80,8 @@ public final class SettingsActivity extends Activity {
         row("Nostr relay", this::editRelay);
         if (exists) {
             row("Show recovery key", () -> verified(() -> Bridge.call(this, op("recovery")),
-                    r -> notice("Recovery key", "Write down these 43 characters exactly. Anyone with this key can open your backups and sign as you.\n\n" + r.optString("root"))));
+                    r -> recoveryCode(r.optString("root"))));
+            row("Auto backup · " + BackupJob.status(this), this::autoBackup);
             row("Sync with Nostr", () -> transfer(false));
         } else {
             row("Restore from Nostr", () -> transfer(true));
@@ -108,7 +109,61 @@ public final class SettingsActivity extends Activity {
         return input;
     }
 
+    private void recoveryCode(String key) {
+        RecoveryCode code = new RecoveryCode(this, key);
+        show(new AlertDialog.Builder(this).setTitle("Pair your iPhone")
+                .setMessage("In Restore from Nostr, scan this code and use the same relays. Anyone who copies it can open your vault and sign backups. Hides in 60 seconds.")
+                .setView(code).setNeutralButton("Show text", null).setPositiveButton("Done", null));
+        AlertDialog current = dialog;
+        Button text = current.getButton(AlertDialog.BUTTON_NEUTRAL);
+        text.setOnClickListener(v -> {
+            code.clear();
+            code.setVisibility(View.GONE);
+            current.setTitle("Recovery key");
+            current.setMessage("Write down all 43 characters exactly. Keep this key private.\n\n" + key);
+            text.setVisibility(View.GONE);
+        });
+        Runnable hide = current::dismiss;
+        android.os.Handler timer = new android.os.Handler(getMainLooper());
+        timer.postDelayed(hide, 60_000);
+        current.setOnDismissListener(d -> {
+            timer.removeCallbacks(hide);
+            code.clear();
+            text.setOnClickListener(null);
+            current.setMessage(null);
+            if (current == dialog) dialog = null;
+        });
+    }
+
+    private String[] addresses() {
+        return relay().isEmpty() ? DEFAULTS : new String[]{relay()};
+    }
+
+    private void autoBackup() {
+        if (BackupJob.enabled(this)) {
+            show(new AlertDialog.Builder(this).setTitle("Turn off auto backup?")
+                    .setMessage("This stops future backups. Uploads already in progress may finish and existing copies can remain public.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Turn off", (d,w) -> {
+                        BackupJob.disable(this);
+                        refresh();
+                    }));
+            return;
+        }
+        String[] targets = addresses();
+        show(new AlertDialog.Builder(this).setTitle("Turn on auto backup?")
+                .setMessage("On the original phone, send an encrypted backup now and after each save or import. Relays see your IP, public identity, size and timing. Copies may remain public indefinitely.\n\n"
+                        + String.join("\n", targets) + "\n\nKeep your recovery key offline. Retention is not guaranteed.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Back up and enable", (d,w) ->
+                    verified(() -> Bridge.call(this, op("enable").put("relays", new JSONArray(Arrays.asList(targets)))),
+                        r -> notice("Auto backup on", r.optInt("accepted") + " of " + targets.length
+                                + " relays acknowledged. For iPhone setup, choose Show recovery key."))));
+    }
+
     private void editRelay() {
+        if (BackupJob.enabled(this)) {
+            notice("Auto backup is on", "Turn off auto backup before changing its destination.\n\n" + String.join("\n", addresses()));
+            return;
+        }
         EditText url = field(false);
         url.setHint("Automatic · 4 relays");
         url.setText(relay());
@@ -128,7 +183,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void transfer(boolean restore) {
-        String[] addresses = relay().isEmpty() ? DEFAULTS : new String[]{relay()};
+        String[] addresses = addresses();
         EditText key = restore ? field(true) : null;
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(restore ? "Restore a vault?" : "Sync with Nostr?")

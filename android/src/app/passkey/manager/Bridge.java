@@ -1,6 +1,7 @@
 package app.passkey.manager;
 
 import android.content.Context;
+import android.os.CancellationSignal;
 import android.security.keystore.*;
 import android.util.*;
 import java.io.*;
@@ -110,6 +111,9 @@ final class Bridge {
         }catch(URISyntaxException ex){return false;}
     }
     private static JSONObject execute(Context c,JSONObject req)throws Exception{
+        return execute(c,req,null);
+    }
+    private static JSONObject execute(Context c,JSONObject req,CancellationSignal cancel)throws Exception{
         ProcessBuilder proc=new ProcessBuilder(c.getApplicationInfo().nativeLibraryDir+"/libpm.so");
         proc.redirectError(ProcessBuilder.Redirect.to(new File("/dev/null")));
         Map<String,String> env=proc.environment();
@@ -120,6 +124,7 @@ final class Bridge {
             JSONArray relays=req.getJSONArray("relays");
             JSONObject addresses=new JSONObject();
             for(int i=0;i<relays.length();i++){
+                if(cancel!=null)cancel.throwIfCanceled();
                 String url=relays.getString(i);
                 if(!validRelay(url))throw new IOException("Invalid relay address.");
                 // Android resolves. Go rejects non-public IPs and checks TLS against the original name.
@@ -133,7 +138,9 @@ final class Bridge {
             env.put("PM_RELAY_IPS",addresses.toString());
             env.put("SSL_CERT_DIR","/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts");
         }
+        if(cancel!=null)cancel.throwIfCanceled();
         Process p=proc.start();
+        if(cancel!=null)cancel.setOnCancelListener(p::destroyForcibly);
         Thread watchdog=new Thread(()->{
             try {if(!p.waitFor(40,TimeUnit.SECONDS))p.destroyForcibly();}
             catch(InterruptedException stopped){Thread.currentThread().interrupt();}
@@ -147,7 +154,27 @@ final class Bridge {
             Arrays.fill(bytes,(byte)0);
             if(result.has("error"))throw new IOException(result.getString("error"));
             return result;
-        }finally{watchdog.interrupt();p.destroyForcibly();}
+        }finally{watchdog.interrupt();p.destroyForcibly();if(cancel!=null)cancel.setOnCancelListener(null);}
+    }
+    // JobScheduler never needs access to Keystore or private vault state.
+    static int publish(Context c, String event, JSONArray relays, CancellationSignal cancel) throws Exception {
+        return execute(c,new JSONObject().put("op","publish").put("event",event)
+                .put("relays",relays),cancel).getInt("accepted");
+    }
+    // NIP-01 breaks timestamp ties by event ID. Never let two different
+    // saves compete in the same second. Bridge.call serializes all writers.
+    private static String prepare(Context c, String local, String sealed)throws Exception{
+        android.content.SharedPreferences clock=c.getSharedPreferences("snapshot-clock",Context.MODE_PRIVATE);
+        long last=clock.getLong("signed",0);
+        long delay=(last+1)*1000-System.currentTimeMillis();
+        if(delay>1000)throw new IOException("Check your device clock before syncing.");
+        if(delay>0)Thread.sleep(delay);
+        String event=execute(c,new JSONObject().put("op","prepare")
+            .put("local",local).put("blob",sealed)).getString("event");
+        long signed=new JSONObject(event).getLong("created_at");
+        if(signed<=last || !clock.edit().putLong("signed",signed).commit())
+            throw new IOException("Could not order backups. Check your clock and storage.");
+        return event;
     }
     private static void checkRecovery(String value)throws Exception {
         if(!value.matches("[a-zA-Z0-9_-]{43}"))throw new IOException("Check the 43-character recovery key.");
@@ -172,7 +199,7 @@ final class Bridge {
             if("get".equals(op))request.put("id",req.getString("id"));
         }else if("import".equals(op)){
             request.put("cxf",req.getString("cxf"));
-        }else if("sync".equals(op) || "restore".equals(op)){
+        }else if("sync".equals(op) || "enable".equals(op) || "restore".equals(op)){
             request.put("relays",req.getJSONArray("relays"));
         }else if(!Arrays.asList("list","recovery").contains(op)){
             throw new IOException("Unknown vault operation.");
@@ -203,8 +230,16 @@ final class Bridge {
             secret=unlock(state);
         }
         request.put("root",secret.optString("root")).put("local",secret.optString("local"));
-        if("sync".equals(op)){
-            op=secret.has("local") ? "backup" : "pull";
+        if("enable".equals(op) || "sync".equals(op)){
+            if(secret.has("local")){
+                JSONArray targets=request.getJSONArray("relays");
+                String event=prepare(c,secret.getString("local"),request.getString("blob"));
+                int accepted=publish(c,event,targets,null);
+                BackupJob.acknowledge(c,targets,accepted,"enable".equals(op));
+                return new JSONObject().put("accepted",accepted);
+            }
+            if("enable".equals(op))throw new IOException("Only the original device can publish backups.");
+            op="pull";
             request.put("op",op);
         }
         JSONObject result=execute(c,request);
@@ -215,6 +250,13 @@ final class Bridge {
             if(fresh)state=protect(secret);
             if(!sealed.equals(state.optString("blob")))save(c,state.put("blob",sealed),previous);
             result.remove("blob");
+            // A failed backup must never undo a locally saved credential. Sign
+            // offline only while the original device is already authorized.
+            if(write && secret.has("local") && BackupJob.enabled(c)){
+                try{
+                    BackupJob.enqueue(c,prepare(c,secret.getString("local"),sealed));
+                }catch(Exception failure){BackupJob.enqueue(c,null);}
+            }
         }
         return result;
     }

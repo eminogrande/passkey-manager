@@ -100,3 +100,15 @@ Optionally supply a second executable as the last argument or via `PM_SECOND_TOO
 ### Offline public suffix data
 
 The [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat) is MPL 2.0 data, pinned to the revision in `core/public_suffix_list.dat`. The input SHA-256 for this revision is `d4013c3b181b0b51b7e31f310043a3115677328f538bdce5ebddde4e6374215b`. To review a refresh, save the official list and run `python3 tests/suffixes.py < public_suffix_list.dat > core/public_suffix_list.dat`, review the changes and run `go test ./core`. Single-label parent domains are already refused by the engine. All multi-label ICANN and private rules, wildcards and exceptions are retained. The build and app perform no list downloads.
+
+### Recovery QR and background upload
+
+The QR payload is exactly `PM1:` followed by the canonical 43-character unpadded base64url encoding of a 32-byte recovery key. It carries no destination, URL or permissions. The encoder targets one fixed QR type, version 3-L in byte mode. The test uses public synthetic inputs.
+
+```sh
+scratch="$(mktemp -d)"
+javac --release 11 -d "$scratch" android/src/app/passkey/manager/PairingQR.java tests/PairingQRTest.java
+java -cp "$scratch" app.passkey.manager.PairingQRTest
+```
+
+The Apple simulator smoke test checks the Swift parser against the public fixture and malformed inputs. The multi-relay test above uses two independent processes for offline signing and network publication. Only the signed event and relay list reach the second process. Go tests check tampering, rejection of key fields, and identical retries. Test camera scanning with disposable data on a physical phone.

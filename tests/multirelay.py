@@ -82,7 +82,12 @@ def check(tool, state, *expected):
 
 
 def publish(tool, state, *targets):
-    result = call(tool, "backup", state, relays=[offline, *targets])
+    # Exercise the same split used by Android. The second process has no keys.
+    signed = call(tool, "prepare", state)
+    assert set(signed) == {"event"} and isinstance(signed["event"], str)
+    event = json.loads(signed["event"])
+    assert base64.b64decode(event["content"], validate=True) == base64.urlsafe_b64decode(state["blob"] + "==")
+    result = call(tool, "publish", signed, relays=[offline, *targets])
     assert result["accepted"] == len(targets)
 
 

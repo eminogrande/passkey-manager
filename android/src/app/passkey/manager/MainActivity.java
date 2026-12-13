@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        BackupJob.resumePending(this);
         int message = R.string.check_provider;
         try {
             boolean enabled = getSystemService(CredentialManager.class)
