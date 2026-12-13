@@ -1,5 +1,11 @@
 # Verification record
 
+## Mac AutoFill
+
+The [hosted build](https://github.com/eminogrande/passkey-manager/actions/runs/49165222381) compiled the arm64 macOS 26 host and its sandboxed AutoFill extension. `./mac/sign/install.sh --check` also runs [ProviderSmoke](mac/sign/ProviderSmoke.swift) against the public Android vault. It sends the FileKey identity input and an independent second input through the provider’s Swift options, Go engine and native Apple assertion output. It checks the first PRF digest, distinct second result, client hash, credential ID, user handle and RP, and rejects a missing result and a changed ID. The unsigned ZIP has SHA-256 `1be041f14901926f36f799785ddd14a26f4c5ed60abefc2d521bd38d00e6b5cd`.
+
+Apple developer signing, the shared App Group and protected Keychain on a provisioned Mac, AutoFill discovery, verification UI, live browser PRF forwarding and Apple Passwords transfer still require physical-device testing. The test never reads a personal vault. The camera code has Swift concurrency warnings. The Android app has no FIDO hybrid QR implementation.
+
 ## Mac preview
 
 The [macOS 26 build](https://github.com/eminogrande/passkey-manager/actions/runs/49154824538) compiled both architectures, verified the ad-hoc signature, ran the Apple silicon executable with `--self-test` and verified the DMG with `hdiutil`. The test recovered the Android demonstration vault, checked independent wrapping keys, identity and FileKey PRF, and imported a synthetic CXF credential. The [published DMG](https://github.com/eminogrande/passkey-manager/releases/tag/mac-49154824538) was downloaded and SHA-256 matched `e55766aa071027e44420f9a52d892c84455332ce154003a4f260da36eef79fbe`.
