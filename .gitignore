@@ -17,3 +17,13 @@ local.properties
 .env
 .env.*
 .DS_Store
+*.p8
+*.cer
+*.csr
+*.mobileprovision
+*.provisionprofile
+*.xcarchive
+*.ipa
+*.xcuserstate
+xcuserdata/
+DerivedData/

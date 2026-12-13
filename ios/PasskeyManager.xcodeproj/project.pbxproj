@@ -1,0 +1,391 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		BFD315016DE16320F7E2120C = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = "18.0";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = "5.0";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				MARKETING_VERSION = "0.2.0";
+				CURRENT_PROJECT_VERSION = 1;
+				PM_BUNDLE = "app.eminogrande.passkeymanager";
+				PM_GO_DIR = "$(SRCROOT)/../build/ios/$(PLATFORM_NAME)";
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(PM_GO_DIR)", );
+				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
+				SWIFT_OBJC_BRIDGING_HEADER = "Shared/Bridge.h";
+				CODE_SIGN_ENTITLEMENTS = "Shared/PasskeyManager.entitlements";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+		};
+		1D8C0C6B1D22EA8C7669B263 = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = "18.0";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = "5.0";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				MARKETING_VERSION = "0.2.0";
+				CURRENT_PROJECT_VERSION = 1;
+				PM_BUNDLE = "app.eminogrande.passkeymanager";
+				PM_GO_DIR = "$(SRCROOT)/../build/ios/$(PLATFORM_NAME)";
+				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(PM_GO_DIR)", );
+				OTHER_LDFLAGS = ("$(inherited)", "-lpm", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, );
+				SWIFT_OBJC_BRIDGING_HEADER = "Shared/Bridge.h";
+				CODE_SIGN_ENTITLEMENTS = "Shared/PasskeyManager.entitlements";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+		};
+		8A7B7B41EC8EE64FC61CAC5C = {
+			isa = XCConfigurationList;
+			buildConfigurations = (BFD315016DE16320F7E2120C, 1D8C0C6B1D22EA8C7669B263, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		531093270BEFB4EB69827120 = {
+			isa = PBXFileReference;
+			path = "Shared/Vault.swift";
+			lastKnownFileType = "sourcecode.swift";
+			sourceTree = "<group>";
+		};
+		A2675662765BDB9846C35422 = {
+			isa = PBXFileReference;
+			path = "Shared/Engine.swift";
+			lastKnownFileType = "sourcecode.swift";
+			sourceTree = "<group>";
+		};
+		18957ACDF1334BF4DECBA102 = {
+			isa = PBXFileReference;
+			path = "Shared/PrivacyInfo.xcprivacy";
+			lastKnownFileType = "text.xml";
+			sourceTree = "<group>";
+		};
+		DCD5DE1D012176F3FE3B9503 = {
+			isa = PBXFileReference;
+			path = "../android/assets/demo.pkv";
+			lastKnownFileType = file;
+			sourceTree = "<group>";
+		};
+		D0BE9C07D3B573301B8D843D = {
+			isa = PBXFileReference;
+			path = "../android/assets/demo.txt.filekey";
+			lastKnownFileType = file;
+			sourceTree = "<group>";
+		};
+		75FC92A4D194C78BA25F4ECC = {
+			isa = PBXFileReference;
+			path = "../android/assets/key.txt";
+			lastKnownFileType = file;
+			sourceTree = "<group>";
+		};
+		07AB9F61FA0EB91786758516 = {
+			isa = PBXFileReference;
+			path = "App/PasskeyManagerApp.swift";
+			lastKnownFileType = "sourcecode.swift";
+			sourceTree = "<group>";
+		};
+		973CDA7E46B7AE446C7BA1F4 = {
+			isa = PBXFileReference;
+			path = "Provider/CredentialProviderViewController.swift";
+			lastKnownFileType = "sourcecode.swift";
+			sourceTree = "<group>";
+		};
+		E0C46FC9C6960273B8657C66 = {
+			isa = PBXFileReference;
+			path = "App/Assets.xcassets";
+			lastKnownFileType = "folder.assetcatalog";
+			sourceTree = "<group>";
+		};
+		B10D1BB20258E879CB7C8B34 = {
+			isa = PBXFileReference;
+			path = "Shared/Bridge.h";
+			lastKnownFileType = "sourcecode.c.h";
+			sourceTree = "<group>";
+		};
+		A2CDD2B51B9CC7AF9D7B2D55 = {
+			isa = PBXFileReference;
+			path = "App/Info.plist";
+			lastKnownFileType = "text.plist.xml";
+			sourceTree = "<group>";
+		};
+		610B85C36CFBBBEECE79E8A9 = {
+			isa = PBXFileReference;
+			path = "Provider/Info.plist";
+			lastKnownFileType = "text.plist.xml";
+			sourceTree = "<group>";
+		};
+		318EFA8AE20F37235A14134A = {
+			isa = PBXFileReference;
+			path = "Shared/PasskeyManager.entitlements";
+			lastKnownFileType = "text.plist.entitlements";
+			sourceTree = "<group>";
+		};
+		C2450F33D51FAF5D7C89D131 = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = "PasskeyProvider.appex";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		2BB7C669541050934C119421 = {
+			isa = PBXBuildFile;
+			fileRef = 531093270BEFB4EB69827120;
+		};
+		F7D387DE00C75E96590A35EE = {
+			isa = PBXBuildFile;
+			fileRef = A2675662765BDB9846C35422;
+		};
+		297914CC1F966A76860026E0 = {
+			isa = PBXBuildFile;
+			fileRef = 973CDA7E46B7AE446C7BA1F4;
+		};
+		2E323D333A9FEBA4D6BF48EB = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (2BB7C669541050934C119421, F7D387DE00C75E96590A35EE, 297914CC1F966A76860026E0, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8AD62D5367FAE16ACE1DD283 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2C04D7173608F5455EAFBD63 = {
+			isa = PBXBuildFile;
+			fileRef = 18957ACDF1334BF4DECBA102;
+		};
+		67F6A08CC84A19A6AF346F31 = {
+			isa = PBXBuildFile;
+			fileRef = DCD5DE1D012176F3FE3B9503;
+		};
+		62654B0D6CDF71052CE53434 = {
+			isa = PBXBuildFile;
+			fileRef = D0BE9C07D3B573301B8D843D;
+		};
+		CFF1D63E0F135F5801AE3201 = {
+			isa = PBXBuildFile;
+			fileRef = 75FC92A4D194C78BA25F4ECC;
+		};
+		435814536F01476D8EA6AEAC = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (2C04D7173608F5455EAFBD63, 67F6A08CC84A19A6AF346F31, 62654B0D6CDF71052CE53434, CFF1D63E0F135F5801AE3201, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		128A610DCB2D182315AC8045 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				INFOPLIST_FILE = "Provider/Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PM_BUNDLE).provider";
+				PRODUCT_NAME = PasskeyProvider;
+				PROVISIONING_PROFILE_SPECIFIER = "$(PM_PROVIDER_SPECIFIER)";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+			};
+		};
+		A931A17A05F0215BBE12B38C = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				INFOPLIST_FILE = "Provider/Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PM_BUNDLE).provider";
+				PRODUCT_NAME = PasskeyProvider;
+				PROVISIONING_PROFILE_SPECIFIER = "$(PM_PROVIDER_SPECIFIER)";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+			};
+		};
+		EBA2D4A8C359EAD8C33C1190 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (128A610DCB2D182315AC8045, A931A17A05F0215BBE12B38C, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7CEEE3F3615A2BBE4CE0AC5A = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EBA2D4A8C359EAD8C33C1190;
+			buildPhases = (2E323D333A9FEBA4D6BF48EB, 8AD62D5367FAE16ACE1DD283, 435814536F01476D8EA6AEAC, );
+			buildRules = ();
+			dependencies = ();
+			name = PasskeyProvider;
+			productName = PasskeyProvider;
+			productReference = C2450F33D51FAF5D7C89D131;
+			productType = "com.apple.product-type.app-extension";
+		};
+		C2B6AF95E5FB6AF04547C8EA = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = "PasskeyManager.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		701A907A12843A30D817F2CA = {
+			isa = PBXBuildFile;
+			fileRef = 531093270BEFB4EB69827120;
+		};
+		91D571A2B4E7CFAE52F6DA0B = {
+			isa = PBXBuildFile;
+			fileRef = A2675662765BDB9846C35422;
+		};
+		55F0CD0AA369AA66A6A070B4 = {
+			isa = PBXBuildFile;
+			fileRef = 07AB9F61FA0EB91786758516;
+		};
+		6805EC6AFDAFDBE18E2FF355 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (701A907A12843A30D817F2CA, 91D571A2B4E7CFAE52F6DA0B, 55F0CD0AA369AA66A6A070B4, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0F91A57B11B30F1A7980649D = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		747FA782719421A7D3938525 = {
+			isa = PBXBuildFile;
+			fileRef = 18957ACDF1334BF4DECBA102;
+		};
+		6B2034E2C9439866F00F60F3 = {
+			isa = PBXBuildFile;
+			fileRef = DCD5DE1D012176F3FE3B9503;
+		};
+		CEDBEC1BDBDD2561DA096A5B = {
+			isa = PBXBuildFile;
+			fileRef = D0BE9C07D3B573301B8D843D;
+		};
+		151CA889FD184B3AA7DF859D = {
+			isa = PBXBuildFile;
+			fileRef = 75FC92A4D194C78BA25F4ECC;
+		};
+		DED83F3A445BBE89893AEBD2 = {
+			isa = PBXBuildFile;
+			fileRef = E0C46FC9C6960273B8657C66;
+		};
+		2AC7AB26953A78AD46B49603 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (747FA782719421A7D3938525, 6B2034E2C9439866F00F60F3, CEDBEC1BDBDD2561DA096A5B, 151CA889FD184B3AA7DF859D, DED83F3A445BBE89893AEBD2, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AD02E14E2841DFBD22AB2CAA = {
+			isa = PBXBuildFile;
+			fileRef = C2450F33D51FAF5D7C89D131;
+			settings = {
+				ATTRIBUTES = (RemoveHeadersOnCopy, );
+			};
+		};
+		F479DC868F44500EFC8484B0 = {
+			isa = PBXCopyFilesBuildPhase;
+			name = "Embed App Extensions";
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (AD02E14E2841DFBD22AB2CAA, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D799BAE6088A90139B415FCC = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DC76E9F0C0006E8F919E0C51;
+			proxyType = 1;
+			remoteGlobalIDString = 7CEEE3F3615A2BBE4CE0AC5A;
+			remoteInfo = PasskeyProvider;
+		};
+		DE58E2B17C19600779694943 = {
+			isa = PBXTargetDependency;
+			target = 7CEEE3F3615A2BBE4CE0AC5A;
+			targetProxy = D799BAE6088A90139B415FCC;
+		};
+		3A77CD648711364E9A877D62 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				INFOPLIST_FILE = "App/Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PM_BUNDLE)";
+				PRODUCT_NAME = PasskeyManager;
+				PROVISIONING_PROFILE_SPECIFIER = "$(PM_APP_SPECIFIER)";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			};
+		};
+		066776A1C212750E8BE506A2 = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				INFOPLIST_FILE = "App/Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PM_BUNDLE)";
+				PRODUCT_NAME = PasskeyManager;
+				PROVISIONING_PROFILE_SPECIFIER = "$(PM_APP_SPECIFIER)";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			};
+		};
+		9823698DC1B642852AC4E39D = {
+			isa = XCConfigurationList;
+			buildConfigurations = (3A77CD648711364E9A877D62, 066776A1C212750E8BE506A2, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FC4A695F02A8A53A129DCB9A = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9823698DC1B642852AC4E39D;
+			buildPhases = (6805EC6AFDAFDBE18E2FF355, 0F91A57B11B30F1A7980649D, 2AC7AB26953A78AD46B49603, F479DC868F44500EFC8484B0, );
+			buildRules = ();
+			dependencies = (DE58E2B17C19600779694943, );
+			name = PasskeyManager;
+			productName = PasskeyManager;
+			productReference = C2B6AF95E5FB6AF04547C8EA;
+			productType = "com.apple.product-type.application";
+		};
+		FE0A091FDBFB3E9C31B7A1BD = {
+			isa = PBXGroup;
+			children = (C2450F33D51FAF5D7C89D131, C2B6AF95E5FB6AF04547C8EA, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		62BCE9422FF2D14F69AB80A1 = {
+			isa = PBXGroup;
+			children = (531093270BEFB4EB69827120, A2675662765BDB9846C35422, 18957ACDF1334BF4DECBA102, DCD5DE1D012176F3FE3B9503, D0BE9C07D3B573301B8D843D, 75FC92A4D194C78BA25F4ECC, 07AB9F61FA0EB91786758516, 973CDA7E46B7AE446C7BA1F4, E0C46FC9C6960273B8657C66, B10D1BB20258E879CB7C8B34, A2CDD2B51B9CC7AF9D7B2D55, 610B85C36CFBBBEECE79E8A9, 318EFA8AE20F37235A14134A, FE0A091FDBFB3E9C31B7A1BD, );
+			sourceTree = "<group>";
+		};
+		DC76E9F0C0006E8F919E0C51 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+			};
+			buildConfigurationList = 8A7B7B41EC8EE64FC61CAC5C;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, );
+			mainGroup = 62BCE9422FF2D14F69AB80A1;
+			productRefGroup = FE0A091FDBFB3E9C31B7A1BD;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (FC4A695F02A8A53A129DCB9A, 7CEEE3F3615A2BBE4CE0AC5A, );
+		};
+	};
+	rootObject = DC76E9F0C0006E8F919E0C51;
+}

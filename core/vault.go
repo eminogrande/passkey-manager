@@ -86,10 +86,11 @@ func Open(rootPRF, blob []byte) ([]byte, error) {
 
 // Only this metadata may leave the provider for the local account selector.
 type Entry struct {
-	ID   string `json:"id"`
-	RP   string `json:"rp"`
-	Name string `json:"name"`
-	PRF  bool   `json:"prf"`
+	ID         string `json:"id"`
+	RP         string `json:"rp"`
+	Name       string `json:"name"`
+	PRF        bool   `json:"prf"`
+	UserHandle string `json:"userHandle"`
 }
 
 // Keep passkeys in the FIDO Credential Exchange Format (CXF) representation.
@@ -196,7 +197,7 @@ func List(vault []byte) ([]Entry, error) {
 	}
 	out := make([]Entry, 0, len(s.Credentials))
 	for _, c := range s.Credentials {
-		out = append(out, Entry{c.ID, c.RP, c.Name, c.Extensions.HMAC != nil})
+		out = append(out, Entry{ID: c.ID, RP: c.RP, Name: c.Name, PRF: c.Extensions.HMAC != nil, UserHandle: c.User})
 	}
 	return out, nil
 }
