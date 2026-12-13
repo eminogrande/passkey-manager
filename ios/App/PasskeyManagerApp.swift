@@ -61,7 +61,7 @@ private func web64(_ data: Data) -> String {
 }
 
 #if DEBUG
-// A dedicated launch mode for CI. No App Group, user vault, Keychain or relay.
+// A dedicated launch mode for CI. No App Group, user vault, Keychain or public relay.
 private func runSmoke() throws {
     let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                 appropriateFor: nil, create: true)
@@ -76,7 +76,23 @@ private func runSmoke() throws {
     }
     let root = String(decoding: try asset("key", "txt"), as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)
-    let blob = web64(try asset("demo", "pkv"))
+    var blob = web64(try asset("demo", "pkv"))
+    #if targetEnvironment(simulator)
+    // CI may supply only a port on loopback. The signed fixture came from
+    // the published Android APK's engine, using only the public demo data.
+    let args = ProcessInfo.processInfo.arguments
+    if let index = args.firstIndex(of: "--pm-port") {
+        guard index + 1 < args.count, let port = UInt16(args[index + 1]), port > 0 else {
+            throw AppFailure.sampleMismatch
+        }
+        let restored = try Engine.call(["op": "restore", "root": root,
+            "relay": "wss://127.0.0.1:\(port)/demo"])
+        guard let snapshot = restored["blob"] as? String, snapshot == blob else {
+            throw AppFailure.sampleMismatch
+        }
+        blob = snapshot
+    }
+    #endif
     let file = try asset("demo.txt", "filekey")
     let digest = SHA256.hash(data: file).map { String(format: "%02x", $0) }.joined()
     guard digest == "1866a8ded45283f15b4b3f869ff11c74e7e4b450a96557ba9dc332e67614a4ba"

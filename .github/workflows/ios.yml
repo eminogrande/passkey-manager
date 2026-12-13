@@ -2,7 +2,7 @@ name: iOS
 on:
   push:
     branches: [main, ios-testflight]
-    paths: ['ios/**', 'android/assets/**', 'core/**', 'nostr/**', 'cmd/ios/**', 'internal/engine/**', 'go.mod', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'tests/demo/**', 'tests/loopback.py', 'android/assets/**', 'core/**', 'nostr/**', 'cmd/ios/**', 'internal/engine/**', 'go.mod', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:
       testflight:
@@ -34,8 +34,16 @@ jobs:
         run: |
           go version
           go test ./...
-      - name: Build the app and extension and check FileKey PRF on the simulator
+      - name: Compile Go for the simulator
+        run: ./ios/ci/build.sh iphonesimulator go
+      - name: Build the app and extension on the simulator
+        run: ./ios/ci/build.sh iphonesimulator app
+      - name: Restore the Android snapshot and check the FileKey PRF
         run: ./ios/ci/simulator.sh
+      - name: Check the iPhone release build without signing
+        run: |
+          ./ios/ci/build.sh iphoneos go
+          ./ios/ci/build.sh iphoneos app
   upload:
     if: github.event_name == 'workflow_dispatch' && inputs.testflight && github.ref == 'refs/heads/main'
     needs: simulator

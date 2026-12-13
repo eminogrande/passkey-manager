@@ -13,6 +13,11 @@ def send(conn, content):
     payload=json.dumps(content,separators=(',',':')).encode()
     assert len(payload) < 65536
     conn.sendall(b'\x81'+(bytes([len(payload)]) if len(payload)<126 else b'\x7e'+struct.pack('!H',len(payload)))+payload)
+mode = sys.argv[3:]
+assert mode in ([], ['--android-event'])
+if mode:
+    from pathlib import Path
+    event = json.loads((Path(__file__).parent / 'demo/android-public-event.json').read_text())
 ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(sys.argv[1],sys.argv[2])
 with socket.socket() as server:
@@ -20,7 +25,7 @@ with socket.socket() as server:
     server.listen()
     server.settimeout(100)
     print(server.getsockname()[1],flush=True)
-    for verb in ('EVENT','REQ'):
+    for verb in (('REQ',) if mode else ('EVENT','REQ')):
         with ctx.wrap_socket(server.accept()[0],server_side=True) as conn:
             conn.settimeout(40)
             f=conn.makefile('rb')
@@ -46,4 +51,4 @@ with socket.socket() as server:
                 send(conn,['EVENT',req[1],event])
                 send(conn,['EOSE',req[1]])
             f.close()
-    print('PASS  one encrypted event stored and retrieved via loopback TLS')
+    print('PASS  Android fixture served via loopback TLS' if mode else 'PASS  one encrypted event stored and retrieved via loopback TLS')

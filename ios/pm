@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# One-time Linux setup plus repeatable hosted iOS builds.
+set -euo pipefail
+set +x
+umask 077
+cd "$(dirname "$0")/.."
+repo=eminogrande/passkey-manager
+export GH_HOST=github.com GOTOOLCHAIN=local GOPROXY=off GOWORK=off
+unset GH_DEBUG
+fail() { echo "$*" >&2; exit 1; }
+case "${1:-}" in
+  test|flight)
+    upload=false
+    if [[ "$1" == flight ]]; then upload=true; fi
+    gh workflow run ios.yml --repo "$repo" --ref main -f testflight="$upload"
+    echo "Follow the run at https://github.com/$repo/actions/workflows/ios.yml"
+    exit ;;
+  status)
+    exec gh run list --repo "$repo" --workflow ios.yml --limit 5 ;;
+  ids|signing|configure) ;;
+  *) fail 'Usage: ./ios/pm ids | signing | configure | test | flight | status' ;;
+esac
+: "${PM_KEYS:?Set PM_KEYS to a private absolute directory outside the checkout}"
+: "${ASC_KEY_ID:?}" "${ASC_ISSUER:?}"
+export PM_BUNDLE=${PM_BUNDLE:-app.eminogrande.passkeymanager}
+[[ "$PM_KEYS" == /* && -d "$PM_KEYS" ]] || fail "Missing private directory."
+PM_KEYS=$(cd "$PM_KEYS" && pwd -P)
+export PM_KEYS
+[[ "$PM_KEYS/" != "$(pwd -P)/"* && $(stat -c %a "$PM_KEYS") == 700 && -O "$PM_KEYS" ]] || fail 'Use an owned directory outside this checkout with permissions 700.'
+[[ "$PM_BUNDLE" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]] || fail 'Invalid bundle identifier.'
+[[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ && "$ASC_ISSUER" =~ ^[0-9a-fA-F-]{36}$ ]] || fail 'Check ASC_KEY_ID and ASC_ISSUER.'
+if [[ "$1" != configure ]]; then exec go run ./ios/ci/apple "$1"; fi
+
+: "${PM_TEAM:?Set PM_TEAM to the Apple Developer team ID}"
+[[ "$PM_TEAM" =~ ^[A-Z0-9]{10}$ ]] || fail 'Check PM_TEAM.'
+cd "$PM_KEYS"
+key="AuthKey_${ASC_KEY_ID}.p8"
+for file in "$key" distribution.p12 password.txt app.mobileprovision provider.mobileprovision; do
+  [[ -s "$file" && ! -L "$file" && -f "$file" ]] || fail "Missing or invalid file $file"
+done
+openssl pkey -in "$key" -check -noout >/dev/null
+openssl pkcs12 -in distribution.p12 -passin file:password.txt -noout -legacy
+envpath="repos/$repo/environments/testflight"
+if ! gh api "$envpath" --silent 2>/dev/null; then
+  # Only create when we can positively determine that it is absent.
+  found=$(gh api --paginate "repos/$repo/environments" --jq '.environments[]|select(.name=="testflight")|.name')
+  [[ -z "$found" ]] || fail 'Cannot read the existing testflight environment.'
+  gh api -X PUT "$envpath" --silent --input - <<'JSON'
+{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+JSON
+  gh api -X POST "$envpath/deployment-branch-policies" -f name=main -f type=branch --silent
+fi
+restricted=$(gh api "$envpath" --jq '.deployment_branch_policy.custom_branch_policies')
+[[ "$restricted" == true ]] || fail 'Restrict the testflight environment to the main branch first.'
+policy=$(gh api "$envpath/deployment-branch-policies" --jq '(.total_count==1 and .branch_policies[0].name=="main" and .branch_policies[0].type=="branch")')
+[[ "$policy" == true ]] || fail 'Allow exactly the main branch in the testflight environment.'
+for name in PM_BUNDLE PM_TEAM ASC_KEY_ID ASC_ISSUER; do
+  gh variable set "$name" --body "${!name}" --repo "$repo" --env testflight
+done
+secret() { gh secret set "$1" --repo "$repo" --env testflight; }
+secret ASC_P8 < "$key"
+secret PM_PASSWORD < password.txt
+base64 -w0 distribution.p12 | secret PM_P12
+base64 -w0 app.mobileprovision | secret PM_APP_PROFILE
+base64 -w0 provider.mobileprovision | secret PM_PROVIDER_PROFILE
+echo "Configured $repo, testflight environment. Run ./ios/pm flight to upload."
